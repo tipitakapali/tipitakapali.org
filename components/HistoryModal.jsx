@@ -42,7 +42,15 @@ export default function HistoryModal({ isOpen, onClose }) {
 
   const handleJump = (item) => {
     if (typeof window !== 'undefined') {
-      window.__tpoModalClosedAt = Date.now();
+      const now = Date.now();
+      window.__tpoModalClosedAt = now;
+      window.__tpoBookOpenGuardAt = now;
+      window.__tpoBookOpenGuardUntil = Math.max(window.__tpoBookOpenGuardUntil || 0, now + 2500);
+      if (typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+        } catch (_) {}
+      }
     }
     openBook(item.bookCode, {
       targetChapterIdx: item.chapterIdx || 0,
@@ -176,7 +184,10 @@ export default function HistoryModal({ isOpen, onClose }) {
 
                   <button
                     className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-secondary)] transition shrink-0"
-                    onClick={() => handleJump(item)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleJump(item);
+                    }}
                     title="Resume reading from this place"
                   >
                     <ExternalLink size={13} />

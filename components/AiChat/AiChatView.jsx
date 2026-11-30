@@ -612,12 +612,16 @@ export default function AiChatView({ initialQuery = null }) {
       viewportHeight,
       scrollHeight,
       isJumping: false,
+      collapseReserve: 260,
     });
     scrollUpPeakYRef.current = upPeakY;
     scrollDownPeakYRef.current = downPeakY;
+    if (typeof window !== 'undefined' && window.__tpoNativeBarsBridge) {
+      return;
+    }
     if (nextVisible !== isHeaderVisibleRef.current) {
       isHeaderVisibleRef.current = nextVisible;
-      suppressHeaderToggleUntilRef.current = now + 320;
+      suppressHeaderToggleUntilRef.current = now + 540;
       setIsHeaderVisible(nextVisible);
     }
   }, [activeThreadId, isThreadMenuOpen, setIsHeaderVisible]);

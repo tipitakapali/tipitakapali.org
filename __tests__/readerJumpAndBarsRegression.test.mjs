@@ -734,10 +734,18 @@ test("Task 3: Real tipitakaWebBridgeScript handles HistoryModal (.modal-backdrop
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
     },
+    CustomEvent: class CustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    },
     dispatchEvent: (evt) => {
+      dispatchedEvents.push(evt);
       for (const fn of winListeners.get(evt.type) || []) fn(evt);
     },
   };
+  const dispatchedEvents = [];
   winObj.window = winObj;
   winObj.document = docObj;
   winObj.Date = { now: () => fakeNow };
@@ -816,7 +824,294 @@ test("Task 3: Real tipitakaWebBridgeScript handles HistoryModal (.modal-backdrop
   );
 });
 
-test("Task 3: computeNextHeaderVisibility forces bars visible on short chapters (maxScroll <= 80)", () => {
+test("Task 1 & 2: Slow HistoryModal jump, trailing programmatic frames, and small jittery mobile scrolls never hide/bounce bars", () => {
+  const dartPath = path.resolve(
+    rootDir,
+    "tipitakapali_org_app/lib/features/webview/tipitaka_webview_screen.dart",
+  );
+  const dartSrc = fs.readFileSync(dartPath, "utf8");
+  const m = dartSrc.match(/const String _languageMenuBridgeScript = r'''([\s\S]*?)''';/);
+  assert.ok(m, "Bridge script must exist");
+  const bridgeJs = m[1];
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const bodyClassSet = new Set(["window-scroll"]);
+  let currentScrollY = 0;
+  let currentScrollHeight = 6000;
+  let injectedCss = "";
+
+  const docObj = {
+    documentElement: {
+      clientHeight: 800,
+      scrollHeight: 6000,
+      get scrollTop() {
+        return currentScrollY;
+      },
+    },
+    head: {
+      appendChild: (el) => {
+        if (el && el.id === "tpo-auto-hide-style") {
+          injectedCss = String(el.textContent || "");
+        }
+      },
+    },
+    scrollingElement: {
+      get scrollTop() {
+        return currentScrollY;
+      },
+      get scrollHeight() {
+        return currentScrollHeight;
+      },
+    },
+    body: {
+      get scrollTop() {
+        return currentScrollY;
+      },
+      get scrollHeight() {
+        return currentScrollHeight;
+      },
+      classList: {
+        contains: (c) => bodyClassSet.has(c),
+        toggle: (c, force) => {
+          if (force) bodyClassSet.add(c);
+          else bodyClassSet.delete(c);
+          return Boolean(force);
+        },
+        add: (c) => bodyClassSet.add(c),
+        remove: (c) => bodyClassSet.delete(c),
+      },
+    },
+    getElementById: (id) => (id === "tpo-auto-hide-style" && injectedCss ? { id } : null),
+    createElement: () => ({ id: "", textContent: "", style: {}, setAttribute: noop, appendChild: noop }),
+    querySelectorAll: () => [],
+    querySelector: (sel) => {
+      if (sel.includes('main.content-area:not([data-toc-view="true"])')) {
+        return { id: "reader-main" };
+      }
+      return null;
+    },
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+  };
+
+  let fakeNow = 200000;
+  const winObj = {
+    innerHeight: 800,
+    get scrollY() {
+      return currentScrollY;
+    },
+    get pageYOffset() {
+      return currentScrollY;
+    },
+    location: { hostname: "127.0.0.1" },
+    localStorage: { getItem: () => null, setItem: noop },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    getComputedStyle: () => ({
+      getPropertyValue: () => "#ffffff",
+      backgroundColor: "rgb(255, 255, 255)",
+    }),
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    CustomEvent: class CustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    },
+    dispatchEvent: (evt) => {
+      dispatchedEvents.push(evt);
+      for (const fn of winListeners.get(evt.type) || []) fn(evt);
+    },
+  };
+  const dispatchedEvents = [];
+  winObj.window = winObj;
+  winObj.document = docObj;
+  winObj.Date = { now: () => fakeNow };
+  winObj.setTimeout = () => 1;
+  winObj.clearTimeout = noop;
+  winObj.setInterval = () => 1;
+
+  vm.runInNewContext(bridgeJs, winObj);
+  const emitDoc = (type, evt) => {
+    for (const fn of docListeners.get(type) || []) fn(evt);
+  };
+
+  // A. Injected CSS in window-scroll mode must NOT collapse bar heights (prevents Task 2 scroll-anchor bounce)
+  assert.ok(injectedCss.includes("body.window-scroll.tpo-bars-hidden .app-header"));
+  const winScrollSection = injectedCss
+    .split("body:not(.window-scroll)")[0];
+  assert.doesNotMatch(
+    winScrollSection,
+    /height:\s*0\s*!important/,
+    "window-scroll auto-hide CSS must use transform/opacity only, never height: 0",
+  );
+
+  // B. Task 1: Prior tap on WelcomeView + slow async HistoryModal open (> 1200ms) + trailing scroll frame
+  const welcomeTarget = { closest: () => null };
+  emitDoc("touchstart", { type: "touchstart", target: welcomeTarget, touches: [{ clientY: 320 }] });
+  emitDoc("touchend", { type: "touchend", target: welcomeTarget, touches: [] });
+
+  winObj.__tpoModalClosedAt = fakeNow;
+  winObj.dispatchEvent({ type: "tipitaka:show-bars" });
+
+  // Simulate slow book + translation fetch taking 1300ms (past old 700ms/450ms windows)
+  fakeNow += 1300;
+  winObj.dispatchEvent({ type: "tipitaka:show-bars" });
+  winObj.__tpoProgrammaticScroll = true;
+  currentScrollY = 1800;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+
+  // Programmatic scroll ends, then trailing WebView rAF delivers +120px layout/settle frame
+  fakeNow += 160;
+  winObj.__tpoProgrammaticScroll = false;
+  winObj.__tpoProgrammaticScrollEndedAt = fakeNow;
+  fakeNow += 40;
+  currentScrollY = 1920;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    false,
+    "Slow HistoryModal jump + trailing settle frame must NEVER auto-hide tab/bottom bars",
+  );
+
+  // Even if React emits header-visibility=false without recent user scroll input (e.g. post-jump layout settle), bridge must ignore it
+  fakeNow += 2600;
+  winObj.dispatchEvent({ type: "tipitaka:header-visibility", detail: { visible: false } });
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    false,
+    "header-visibility=false without recent user scroll input must NOT hide bars",
+  );
+
+  // C. Task 2: Scrolling down a little bit from top (0 -> 48 -> 60) must NOT hide bars
+  currentScrollY = 0;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  fakeNow += 500;
+  emitDoc("touchstart", { type: "touchstart", target: welcomeTarget, touches: [{ clientY: 500 }] });
+  emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 452 }] });
+  currentScrollY = 48;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClassSet.has("tpo-bars-hidden"), false);
+
+  emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 440 }] });
+  currentScrollY = 60;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    false,
+    "Scrolling down <= 64px from top must not prematurely hide bars",
+  );
+
+  // D. Task 2: Jittery downward scroll past 96px hides bars cleanly, emits visible:false, and stays hidden on small wobble
+  dispatchedEvents.length = 0;
+  const trace = [72, 85, 83, 98, 97, 118, 116, 125];
+  for (const y of trace) {
+    fakeNow += 20;
+    emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 440 - y }] });
+    currentScrollY = y;
+    emitDoc("scroll", { type: "scroll", target: docObj });
+  }
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    true,
+    "Downward scroll with micro-jitter must hide bars cleanly without bouncing back on",
+  );
+  assert.ok(
+    dispatchedEvents.some((ev) => ev.type === "tipitaka:bridge-bars-visibility" && ev.detail?.visible === false),
+    "Bridge hide must emit tipitaka:bridge-bars-visibility with visible:false",
+  );
+
+  // Small upward wobble (e.g. 125 -> 100, -25px < 32px) after cooldown must NOT bounce bars back visible
+  fakeNow += 350;
+  emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 360 }] });
+  currentScrollY = 100;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    true,
+    "Small upward micro-rebound (<32px) must not bounce bars back visible",
+  );
+
+  // D2. Bridge reveal syncs React via tipitaka:bridge-bars-visibility
+  fakeNow += 350;
+  dispatchedEvents.length = 0;
+  emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 400 }] });
+  currentScrollY = 90;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClassSet.has("tpo-bars-hidden"), false);
+  assert.ok(
+    dispatchedEvents.some((ev) => ev.type === "tipitaka:bridge-bars-visibility" && ev.detail?.visible === true),
+    "Bridge reveal must emit tipitaka:bridge-bars-visibility to keep React bar classes in sync",
+  );
+
+  // D3. Small downward scroll from top (0 -> 90) or tiny nudge after idle pause must NOT hide bars
+  currentScrollY = 0;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  fakeNow += 500;
+  emitDoc("touchstart", { type: "touchstart", target: welcomeTarget, touches: [{ clientY: 500 }] });
+  emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 410 }] });
+  currentScrollY = 90;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    false,
+    "Scrolling down <= 96px (header + tabs height) must not prematurely hide bars",
+  );
+  // Idle pause >350ms, then tiny 24px nudge past 96px (90 -> 114) must NOT hide bars
+  fakeNow += 500;
+  emitDoc("touchstart", { type: "touchstart", target: welcomeTarget, touches: [{ clientY: 500 }] });
+  emitDoc("touchmove", { type: "touchmove", target: welcomeTarget, touches: [{ clientY: 476 }] });
+  currentScrollY = 114;
+  emitDoc("scroll", { type: "scroll", target: docObj });
+  assert.equal(
+    bodyClassSet.has("tpo-bars-hidden"),
+    false,
+    "Tiny downward nudge after pause must not hide bars using stale upPeakY",
+  );
+
+  // E. Source structural guards for HistoryModal, TabContext, ReaderView, and globals.css
+  const historySrc = fs.readFileSync(path.join(rootDir, "components/HistoryModal.jsx"), "utf8");
+  assert.match(historySrc, /e\.stopPropagation\(\)/);
+  assert.match(historySrc, /__tpoBookOpenGuardUntil/);
+
+  const tabCtxSrc = fs.readFileSync(path.join(rootDir, "context/TabContext.jsx"), "utf8");
+  const showBarsMatches = tabCtxSrc.match(/tipitaka:show-bars/g) || [];
+  assert.ok(showBarsMatches.length >= 4, "TabContext must re-assert tipitaka:show-bars across openBook & closeTab/closeAllTabs");
+  assert.match(tabCtxSrc, /tipitaka:bridge-bars-visibility/);
+  assert.match(tabCtxSrc, /setIsHeaderVisible\(e\.detail\.visible\)/);
+  const newTabSectionMatch = tabCtxSrc.match(/const mergedNewTab[\s\S]*?setBookScrollIntent\(cleanCode/);
+  assert.ok(newTabSectionMatch, "openBook new-tab section must exist");
+  assert.equal(
+    (newTabSectionMatch[0].match(/tipitaka:show-bars/g) || []).length,
+    1,
+    "openBook new-tab branch must dispatch tipitaka:show-bars once, without duplicate block",
+  );
+
+  const readerSrc = fs.readFileSync(path.join(rootDir, "components/Reader/ReaderView.jsx"), "utf8");
+  assert.match(readerSrc, /paneScrollIntentRef\.current/);
+  assert.match(readerSrc, /jumpGraceUntilRef\.current/);
+  assert.match(readerSrc, /lastUserScrollInputAtRef\.current/);
+  assert.match(readerSrc, /toggleCooldownUntilRef\.current/);
+  assert.match(readerSrc, /window\.__tpoNativeBarsBridge/);
+  assert.doesNotMatch(readerSrc, /className=\{`content-header[^`]*transition-all/);
+
+  const globalsSrc = fs.readFileSync(path.join(rootDir, "app/globals.css"), "utf8");
+  assert.match(globalsSrc, /html\.window-scroll[\s\S]*overflow-anchor:\s*none/);
+  assert.match(globalsSrc, /\.tpo-window-scroll-shell\s*\{[\s\S]*overflow:\s*clip/);
+  assert.match(globalsSrc, /body\.window-scroll \.book-tabs-bar\.hidden-tabs-bar[\s\S]*translateY\(calc\(-100% - 50px\)\)/);
+});
+
+test("Task 3: computeNextHeaderVisibility forces bars visible on short chapters and prevents collapsing-mode feedback loops", () => {
   const { computeNextHeaderVisibility } = scrollMod;
 
   const res = computeNextHeaderVisibility({
@@ -829,6 +1124,89 @@ test("Task 3: computeNextHeaderVisibility forces bars visible on short chapters 
     isJumping: false,
   });
   assert.equal(res.nextVisible, true);
+
+  // In collapsing mode (body:not(.window-scroll), collapseReserve=180), maxScroll=200 must NOT hide
+  // because collapsing ~172px of chrome would drop maxScroll <= 80 and cause an on/off loop.
+  const loopGuard = computeNextHeaderVisibility({
+    top: 160,
+    isHeaderVisible: true,
+    upPeakY: 40,
+    downPeakY: 160,
+    viewportHeight: 600,
+    scrollHeight: 800,
+    isJumping: false,
+    collapseReserve: 180,
+  });
+  assert.equal(loopGuard.nextVisible, true, "Collapsing mode must not hide bars when maxScroll <= 80 + collapseReserve");
+
+  // Also test tipitakaWebBridgeScript in non-window-scroll mode (collapsing chrome) with maxScroll = 200
+  const dartSrc = fs.readFileSync(
+    path.resolve(rootDir, "tipitakapali_org_app/lib/features/webview/tipitaka_webview_screen.dart"),
+    "utf8",
+  );
+  const bridgeMatch = dartSrc.match(/const String _languageMenuBridgeScript = r'''([\s\S]*?)''';/);
+  assert.ok(bridgeMatch);
+  const bodyClasses = new Set(); // NOT window-scroll
+  let scrollTopVal = 0;
+  const contentAreaEl = {
+    get scrollTop() { return scrollTopVal; },
+    get scrollHeight() { return 800; },
+    clientHeight: 600, // maxScroll = 200
+    matches: (sel) => sel.includes("main.content-area"),
+    closest: () => null,
+  };
+  const docListeners2 = new Map();
+  let now2 = 300000;
+  const win2 = {
+    innerHeight: 600,
+    location: { hostname: "127.0.0.1" },
+    localStorage: { getItem: () => null, setItem: noop },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    getComputedStyle: () => ({ getPropertyValue: () => "#ffffff", backgroundColor: "rgb(255, 255, 255)" }),
+    MutationObserver: class { observe() {} disconnect() {} },
+    addEventListener: noop,
+    CustomEvent: class CustomEvent { constructor(t, i = {}) { this.type = t; this.detail = i.detail; } },
+    dispatchEvent: noop,
+  };
+  win2.window = win2;
+  win2.Date = { now: () => now2 };
+  win2.setTimeout = () => 1;
+  win2.clearTimeout = noop;
+  win2.setInterval = () => 1;
+  win2.document = {
+    head: { appendChild: noop },
+    documentElement: { clientHeight: 600, scrollHeight: 800, scrollTop: 0 },
+    body: {
+      classList: {
+        contains: (c) => bodyClasses.has(c),
+        toggle: (c, f) => { if (f) bodyClasses.add(c); else bodyClasses.delete(c); return Boolean(f); },
+        add: (c) => bodyClasses.add(c),
+        remove: (c) => bodyClasses.delete(c),
+      },
+    },
+    getElementById: () => null,
+    createElement: () => ({ id: "", textContent: "", style: {}, setAttribute: noop, appendChild: noop }),
+    querySelectorAll: () => [],
+    querySelector: (sel) => (sel.includes("main.content-area") ? contentAreaEl : null),
+    addEventListener: (t, fn) => {
+      if (!docListeners2.has(t)) docListeners2.set(t, []);
+      docListeners2.get(t).push(fn);
+    },
+  };
+  vm.runInNewContext(bridgeMatch[1], win2);
+  assert.equal(win2.__tpoNativeBarsBridge, true);
+  const emit2 = (t, e) => { for (const fn of docListeners2.get(t) || []) fn(e); };
+  emit2("scroll", { type: "scroll", target: contentAreaEl });
+  now2 += 400;
+  emit2("touchstart", { type: "touchstart", target: contentAreaEl, touches: [{ clientY: 400 }] });
+  emit2("touchmove", { type: "touchmove", target: contentAreaEl, touches: [{ clientY: 250 }] });
+  scrollTopVal = 160;
+  emit2("scroll", { type: "scroll", target: contentAreaEl });
+  assert.equal(
+    bodyClasses.has("tpo-bars-hidden"),
+    false,
+    "Bridge in non-window-scroll collapsing mode must not hide bars when maxScroll <= 260",
+  );
 });
 
 // =========================================================================
@@ -980,4 +1358,195 @@ test("Task 4: abh03m7.mul page jumps resolve unnumbered-para pages, skipped V 51
   } finally {
     global.document = prevDoc;
   }
+});
+
+test("Review fixes: mobile bridge bounce lock, stale downPeakY reset, 260px collapse reserve, and chapterIdx=0 translation settle", () => {
+  const dartSrc = fs.readFileSync(
+    path.resolve(rootDir, "tipitakapali_org_app/lib/features/webview/tipitaka_webview_screen.dart"),
+    "utf8",
+  );
+  const bridgeMatch = dartSrc.match(/const String _languageMenuBridgeScript = r'''([\s\S]*?)''';/);
+  assert.ok(bridgeMatch);
+
+  // 1. Window-scroll VM simulation: small downward scroll, post-hide deceleration rebound, and stale downPeakY across touches
+  const docListeners = new Map();
+  const bodyClasses = new Set(["window-scroll"]);
+  let scrollY = 0;
+  let now = 500000;
+  const docObj = {
+    documentElement: { clientHeight: 800, scrollHeight: 6000, get scrollTop() { return scrollY; } },
+    scrollingElement: { get scrollTop() { return scrollY; }, scrollHeight: 6000 },
+    body: {
+      get scrollTop() { return scrollY; },
+      scrollHeight: 6000,
+      classList: {
+        contains: (c) => bodyClasses.has(c),
+        toggle: (c, f) => { if (f) bodyClasses.add(c); else bodyClasses.delete(c); return Boolean(f); },
+        add: (c) => bodyClasses.add(c),
+        remove: (c) => bodyClasses.delete(c),
+      },
+    },
+    head: { appendChild: noop },
+    getElementById: () => null,
+    createElement: () => ({ id: "", textContent: "", style: {}, setAttribute: noop, appendChild: noop }),
+    querySelectorAll: () => [],
+    querySelector: (sel) => (sel.includes('main.content-area:not([data-toc-view="true"])') ? { id: "reader" } : null),
+    addEventListener: (t, fn) => {
+      if (!docListeners.has(t)) docListeners.set(t, []);
+      docListeners.get(t).push(fn);
+    },
+  };
+  const winObj = {
+    innerHeight: 800,
+    get scrollY() { return scrollY; },
+    get pageYOffset() { return scrollY; },
+    location: { hostname: "127.0.0.1" },
+    localStorage: { getItem: () => null, setItem: noop },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    getComputedStyle: () => ({ getPropertyValue: () => "#ffffff", backgroundColor: "rgb(255,255,255)" }),
+    MutationObserver: class { observe() {} disconnect() {} },
+    addEventListener: noop,
+    CustomEvent: class CustomEvent { constructor(t, i = {}) { this.type = t; this.detail = i.detail; } },
+    dispatchEvent: noop,
+  };
+  winObj.window = winObj;
+  winObj.document = docObj;
+  winObj.Date = { now: () => now };
+  winObj.setTimeout = () => 1;
+  winObj.clearTimeout = noop;
+  winObj.setInterval = () => 1;
+  vm.runInNewContext(bridgeMatch[1], winObj);
+
+  const emit = (t, e) => { for (const fn of docListeners.get(t) || []) fn(e); };
+  const touchEl = { closest: () => null };
+
+  // Initial scroll attach
+  emit("scroll", { type: "scroll", target: docObj });
+
+  // Small downward scroll from top (0 -> 105) must NOT hide bars (AUTO_HIDE_MIN_TOP = 110)
+  now += 400;
+  emit("touchstart", { type: "touchstart", target: touchEl, touches: [{ clientY: 500 }] });
+  emit("touchmove", { type: "touchmove", target: touchEl, touches: [{ clientY: 395 }] });
+  scrollY = 105;
+  emit("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), false, "Small downward scroll <= 110px from top must not hide bars");
+
+  // Mid-page small downward drag (45px < 56px) must NOT hide bars
+  now += 500;
+  emit("touchstart", { type: "touchstart", target: touchEl, touches: [{ clientY: 500 }] });
+  emit("touchmove", { type: "touchmove", target: touchEl, touches: [{ clientY: 455 }] });
+  scrollY = 150;
+  emit("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), false, "Small 45px downward scroll must not hide bars");
+
+  // Deliberate downward scroll (150 -> 215, +65px >= 56px) hides bars
+  emit("touchmove", { type: "touchmove", target: touchEl, touches: [{ clientY: 390 }] });
+  scrollY = 215;
+  emit("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), true, "Deliberate 65px downward scroll must hide bars");
+
+  // Finger lift + passive inertial micro-rebound (-42px at +380ms inside 520ms bounce lock) must NOT bounce bars back ON
+  emit("touchend", { type: "touchend", target: touchEl, touches: [] });
+  now += 380;
+  scrollY = 173;
+  emit("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), true, "Post-hide finger-lift micro-rebound must not bounce bars ON");
+
+  // Gesture 1: small upward nudge (-20px) after lock expires -> stays hidden
+  now += 600;
+  emit("touchstart", { type: "touchstart", target: touchEl, touches: [{ clientY: 400 }] });
+  emit("touchmove", { type: "touchmove", target: touchEl, touches: [{ clientY: 420 }] });
+  scrollY = 153;
+  emit("scroll", { type: "scroll", target: docObj });
+  emit("touchend", { type: "touchend", target: touchEl, touches: [] });
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), true);
+
+  // Gesture 2 after >350ms pause: another tiny upward nudge (-18px) must NOT sum with Gesture 1's stale downPeakY!
+  now += 500;
+  emit("touchstart", { type: "touchstart", target: touchEl, touches: [{ clientY: 400 }] });
+  emit("touchmove", { type: "touchmove", target: touchEl, touches: [{ clientY: 418 }] });
+  scrollY = 135;
+  emit("scroll", { type: "scroll", target: docObj });
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), true, "Separate small upward touches must reset downPeakY and not sum across pauses");
+
+  // 2. Non-window-scroll collapsing mode with maxScroll = 280 (<= 80 + 260) must NOT hide bars
+  const bodyClasses2 = new Set();
+  let scrollTop2 = 0;
+  const activePaneEl = {
+    get scrollTop() { return scrollTop2; },
+    scrollHeight: 880,
+    clientHeight: 600, // maxScroll = 280
+    matches: (sel) => sel.includes("main.content-area"),
+    closest: () => null,
+  };
+  const hiddenPaneEl = {
+    scrollTop: 500,
+    scrollHeight: 2000,
+    clientHeight: 600,
+    matches: (sel) => sel.includes("main.content-area"),
+    closest: (sel) => (sel.includes(".reader-pane.hidden") ? {} : null),
+  };
+  const docListeners2 = new Map();
+  let now2 = 600000;
+  const win2 = {
+    innerHeight: 600,
+    location: { hostname: "127.0.0.1" },
+    localStorage: { getItem: () => null, setItem: noop },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    getComputedStyle: () => ({ getPropertyValue: () => "#ffffff", backgroundColor: "rgb(255,255,255)" }),
+    MutationObserver: class { observe() {} disconnect() {} },
+    addEventListener: noop,
+    CustomEvent: class CustomEvent { constructor(t, i = {}) { this.type = t; this.detail = i.detail; } },
+    dispatchEvent: noop,
+  };
+  win2.window = win2;
+  win2.Date = { now: () => now2 };
+  win2.setTimeout = () => 1;
+  win2.clearTimeout = noop;
+  win2.setInterval = () => 1;
+  win2.document = {
+    head: { appendChild: noop },
+    documentElement: { clientHeight: 600, scrollHeight: 880, scrollTop: 0 },
+    body: {
+      classList: {
+        contains: (c) => bodyClasses2.has(c),
+        toggle: (c, f) => { if (f) bodyClasses2.add(c); else bodyClasses2.delete(c); return Boolean(f); },
+        add: (c) => bodyClasses2.add(c),
+        remove: (c) => bodyClasses2.delete(c),
+      },
+    },
+    getElementById: () => null,
+    createElement: () => ({ id: "", textContent: "", style: {}, setAttribute: noop, appendChild: noop }),
+    querySelectorAll: () => [],
+    querySelector: (sel) => (sel.includes("main.content-area") ? activePaneEl : null),
+    addEventListener: (t, fn) => {
+      if (!docListeners2.has(t)) docListeners2.set(t, []);
+      docListeners2.get(t).push(fn);
+    },
+  };
+  vm.runInNewContext(bridgeMatch[1], win2);
+  const emit2 = (t, e) => { for (const fn of docListeners2.get(t) || []) fn(e); };
+  emit2("scroll", { type: "scroll", target: activePaneEl });
+  now2 += 400;
+  emit2("touchstart", { type: "touchstart", target: activePaneEl, touches: [{ clientY: 500 }] });
+  emit2("touchmove", { type: "touchmove", target: activePaneEl, touches: [{ clientY: 250 }] });
+  scrollTop2 = 220;
+  emit2("scroll", { type: "scroll", target: activePaneEl });
+  // Also fire a stray hidden-pane scroll event to confirm it is ignored
+  emit2("scroll", { type: "scroll", target: hiddenPaneEl });
+  assert.equal(bodyClasses2.has("tpo-bars-hidden"), false, "Collapsing mode with maxScroll=280 (<=340) must not hide bars");
+
+  // 3. Structural invariants for TabContext & ReaderView fixes
+  const tabCtxSrc = fs.readFileSync(path.join(rootDir, "context/TabContext.jsx"), "utf8");
+  assert.match(tabCtxSrc, /window\.addEventListener\('tipitaka:show-bars',\s*onShowBars\)/);
+  assert.match(tabCtxSrc, /toggleSidebar[\s\S]*tipitaka:show-bars/);
+
+  const readerSrc = fs.readFileSync(path.join(rootDir, "components/Reader/ReaderView.jsx"), "utf8");
+  assert.match(readerSrc, /CHROME_GUARD_SELECTOR/);
+  assert.match(readerSrc, /tab\.isLoading \|\| paneScrollIntent \|\| paraJumpRef\.current\.key/);
+  assert.match(
+    readerSrc,
+    /if \(chapterIdx === 0\)[\s\S]*?hasTransLayers && !areaTranslationSettled\(targetChapEl, \{ includeHost: true \}\)/,
+    "chapterIdx === 0 must wait for translation layers to settle before clearing jump intent",
+  );
 });

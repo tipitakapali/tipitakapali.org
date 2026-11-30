@@ -2618,16 +2618,26 @@ const String _languageMenuBridgeScript = r'''
     }
   }, true);
 
-  // Auto-toggle top & bottom reading bars on scroll (mirrors epitaka_app's
-  // pixel-accumulator threshold logic).
-  var AUTO_HIDE_THRESHOLD = 42;
-  var AUTO_SHOW_THRESHOLD = 24;
+  // Auto-toggle top & bottom reading bars on scroll (single authoritative
+  // scroll-direction state machine in native WebView; keeps React synced via
+  // tipitaka:bridge-bars-visibility).
+  window.__tpoNativeBarsBridge = true;
+  var AUTO_HIDE_THRESHOLD = 56;
+  var AUTO_SHOW_THRESHOLD = 34;
+  var AUTO_HIDE_MIN_TOP = 110;
+  var COLLAPSE_SCROLL_RESERVE = 260;
   var barsHidden = false;
   var lastScrollEl = null;
   var lastScrollTop = 0;
   var scrollAccum = 0;
+  var upPeakY = 0;
+  var downPeakY = 0;
   var lastUserInputAt = 0;
   var suppressDeltaUntil = 0;
+  var hideBounceLockUntil = 0;
+  var activeTouchSwipeY = 0;
+  var wasProgrammaticScroll = false;
+  var programmaticEndedAt = 0;
 
   function injectAutoHideStyles() {
     if (document.getElementById('tpo-auto-hide-style')) return;
@@ -2638,7 +2648,56 @@ const String _languageMenuBridgeScript = r'''
     style.textContent = [
       '@keyframes tpo-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
       'a[href*="play.google.com"], img[src*="Google_Play_Store_badge"] { display: none !important; }',
-      '.app-header, .book-tabs-bar, .content-header, .ai-chat-header, footer.app-footer {',
+      'html.window-scroll, body.window-scroll { overflow-anchor: none !important; }',
+      'body.window-scroll .tpo-window-scroll-shell { overflow: clip !important; }',
+      'body.window-scroll .app-header, body.window-scroll .book-tabs-bar, body.window-scroll .content-header, body.window-scroll footer.app-footer {',
+      '  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1),',
+      '              opacity 0.18s ease !important;',
+      '}',
+      'body.window-scroll.tpo-bars-hidden .app-header {',
+      '  margin-top: 0 !important;',
+      '  transform: translateY(-100%) !important;',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
+      '}',
+      'body.window-scroll.tpo-bars-hidden .book-tabs-bar {',
+      '  margin-top: 0 !important;',
+      '  height: var(--tabs-height, 38px) !important;',
+      '  padding-top: 0 !important;',
+      '  padding-bottom: 0 !important;',
+      '  border-bottom: 1px solid var(--border-color) !important;',
+      '  transform: translateY(calc(-100% - 50px)) !important;',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
+      '}',
+      '@media (min-width: 640px) {',
+      '  body.window-scroll.tpo-bars-hidden .book-tabs-bar {',
+      '    transform: translateY(calc(-100% - 52px)) !important;',
+      '  }',
+      '}',
+      'body.window-scroll.tpo-bars-hidden .content-header {',
+      '  margin-top: 0 !important;',
+      '  max-height: 42px !important;',
+      '  padding-top: 6px !important;',
+      '  padding-bottom: 6px !important;',
+      '  border-bottom: 1px solid var(--border-color) !important;',
+      '  transform: translateY(calc(-100% - 88px)) !important;',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
+      '}',
+      '@media (min-width: 640px) {',
+      '  body.window-scroll.tpo-bars-hidden .content-header {',
+      '    transform: translateY(calc(-100% - 90px)) !important;',
+      '  }',
+      '}',
+      'body.window-scroll.tpo-bars-hidden footer.app-footer,',
+      'body.window-scroll.tpo-bars-hidden .app-footer {',
+      '  margin-bottom: 0 !important;',
+      '  transform: translateY(100%) !important;',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
+      '}',
+      'body:not(.window-scroll) .app-header, body:not(.window-scroll) .book-tabs-bar, body:not(.window-scroll) .content-header, body:not(.window-scroll) .ai-chat-header, body:not(.window-scroll) footer.app-footer {',
       '  transition: height 0.24s cubic-bezier(0.4, 0, 0.2, 1),',
       '              min-height 0.24s cubic-bezier(0.4, 0, 0.2, 1),',
       '              max-height 0.24s cubic-bezier(0.4, 0, 0.2, 1),',
@@ -2647,7 +2706,7 @@ const String _languageMenuBridgeScript = r'''
       '              transform 0.24s cubic-bezier(0.4, 0, 0.2, 1),',
       '              opacity 0.18s ease !important;',
       '}',
-      'body.tpo-bars-hidden .app-header {',
+      'body.tpo-bars-hidden:not(.window-scroll) .app-header {',
       '  height: 0 !important;',
       '  min-height: 0 !important;',
       '  margin-top: 0 !important;',
@@ -2659,7 +2718,7 @@ const String _languageMenuBridgeScript = r'''
       '  opacity: 0 !important;',
       '  pointer-events: none !important;',
       '}',
-      'body.tpo-bars-hidden .book-tabs-bar {',
+      'body.tpo-bars-hidden:not(.window-scroll) .book-tabs-bar {',
       '  height: 0 !important;',
       '  min-height: 0 !important;',
       '  margin-top: 0 !important;',
@@ -2671,8 +2730,8 @@ const String _languageMenuBridgeScript = r'''
       '  opacity: 0 !important;',
       '  pointer-events: none !important;',
       '}',
-      'body.tpo-bars-hidden .content-header,',
-      'body.tpo-bars-hidden .ai-chat-header {',
+      'body.tpo-bars-hidden:not(.window-scroll) .content-header,',
+      'body.tpo-bars-hidden:not(.window-scroll) .ai-chat-header {',
       '  height: 0 !important;',
       '  min-height: 0 !important;',
       '  max-height: 0 !important;',
@@ -2685,8 +2744,8 @@ const String _languageMenuBridgeScript = r'''
       '  opacity: 0 !important;',
       '  pointer-events: none !important;',
       '}',
-      'body.tpo-bars-hidden footer.app-footer,',
-      'body.tpo-bars-hidden .app-footer {',
+      'body.tpo-bars-hidden:not(.window-scroll) footer.app-footer,',
+      'body.tpo-bars-hidden:not(.window-scroll) .app-footer {',
       '  height: 0 !important;',
       '  min-height: 0 !important;',
       '  margin-bottom: 0 !important;',
@@ -2769,8 +2828,12 @@ const String _languageMenuBridgeScript = r'''
     return refreshBarsToggleBlocked(now);
   }
 
-  function getCachedMaxScroll(target, now) {
-    if (cachedScrollMetricsEl === target && now - cachedScrollMetricsAt < 250) {
+  function getCachedMaxScroll(target, now, rawTop) {
+    if (
+      cachedScrollMetricsEl === target &&
+      now - cachedScrollMetricsAt < 250 &&
+      (rawTop === undefined || rawTop <= cachedScrollMax)
+    ) {
       return cachedScrollMax;
     }
     cachedScrollMetricsEl = target;
@@ -2806,7 +2869,7 @@ const String _languageMenuBridgeScript = r'''
     return false;
   }
 
-  function setBarsHidden(nextHidden) {
+  function setBarsHidden(nextHidden, fromReactEvent) {
     injectAutoHideStyles();
     if (!document.body) return;
     var targetState = !!nextHidden;
@@ -2816,8 +2879,16 @@ const String _languageMenuBridgeScript = r'''
     }
     barsHidden = targetState;
     document.body.classList.toggle('tpo-bars-hidden', barsHidden);
-    suppressDeltaUntil = Date.now() + 300;
+    var isWinMode = !!(document.body && document.body.classList.contains('window-scroll'));
+    var toggleNow = Date.now();
+    suppressDeltaUntil = toggleNow + (isWinMode ? 330 : 500);
+    hideBounceLockUntil = barsHidden ? (toggleNow + (isWinMode ? 520 : 600)) : 0;
     syncThemeBars();
+    if (!fromReactEvent && typeof CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('tipitaka:bridge-bars-visibility', { detail: { visible: !barsHidden } }));
+      } catch (_) {}
+    }
   }
 
   function resolveActiveScrollTarget() {
@@ -2860,19 +2931,46 @@ const String _languageMenuBridgeScript = r'''
     }
     if (e && e.type === 'touchstart' && e.touches && e.touches.length === 1) {
       touchPullStartY = e.touches[0].clientY;
-    } else if (e && e.type === 'touchmove' && e.touches && e.touches.length === 1 && touchPullStartY !== null) {
+      activeTouchSwipeY = 0;
+      var touchNow = Date.now();
+      if (!lastUserInputAt || touchNow - lastUserInputAt > 350) {
+        var curElTouch = resolveActiveScrollTarget();
+        if (curElTouch) {
+          var curTopTouch = Math.max(0, getTargetScrollTop(curElTouch));
+          upPeakY = curTopTouch;
+          downPeakY = curTopTouch;
+        }
+      }
+      return;
+    }
+    if (e && e.type === 'touchmove' && e.touches && e.touches.length === 1) {
+      if (touchPullStartY === null) {
+        touchPullStartY = e.touches[0].clientY;
+        activeTouchSwipeY = 0;
+        return;
+      }
       var pullDeltaY = e.touches[0].clientY - touchPullStartY;
+      activeTouchSwipeY = pullDeltaY;
       if (pullDeltaY >= 28 && barsHidden) {
         var curEl = resolveActiveScrollTarget();
         if (!curEl || getTargetScrollTop(curEl) <= 24 || computeTargetMaxScroll(curEl) <= 80) {
           scrollAccum = 0;
           setBarsHidden(false);
           touchPullStartY = e.touches[0].clientY;
+          activeTouchSwipeY = 0;
         }
+      }
+      if (Math.abs(pullDeltaY) < 4) {
+        return;
       }
     } else if (e && e.type === 'touchend') {
       touchPullStartY = null;
+      activeTouchSwipeY = 0;
+      return;
     }
+    window.__tpoBookOpenGuardUntil = 0;
+    wasProgrammaticScroll = false;
+    programmaticEndedAt = 0;
     lastUserInputAt = Date.now();
   }
 
@@ -2889,17 +2987,50 @@ const String _languageMenuBridgeScript = r'''
 
   window.addEventListener('tipitaka:show-bars', function() {
     scrollAccum = 0;
+    lastUserInputAt = 0;
+    wasProgrammaticScroll = false;
+    programmaticEndedAt = 0;
     suppressDeltaUntil = Date.now() + 450;
-    setBarsHidden(false);
+    setBarsHidden(false, true);
+    var curTarget = resolveActiveScrollTarget();
+    if (curTarget) {
+      var curTop = Math.max(0, getTargetScrollTop(curTarget));
+      lastScrollEl = curTarget;
+      lastScrollTop = curTop;
+      upPeakY = curTop;
+      downPeakY = curTop;
+    }
   });
 
   window.addEventListener('tipitaka:header-visibility', function(e) {
     if (!e || !e.detail || typeof e.detail.visible !== 'boolean') return;
+    var targetHidden = !e.detail.visible;
+    if (barsHidden === targetHidden &&
+        document.body &&
+        document.body.classList.contains('tpo-bars-hidden') === targetHidden) {
+      return;
+    }
     scrollAccum = 0;
+    var now = Date.now();
     if (e.detail.visible) {
-      setBarsHidden(false);
-    } else if (!isBarsToggleBlocked()) {
-      setBarsHidden(true);
+      setBarsHidden(false, true);
+      var curTarget = resolveActiveScrollTarget();
+      if (curTarget) {
+        var curTop = Math.max(0, getTargetScrollTop(curTarget));
+        upPeakY = curTop;
+        downPeakY = curTop;
+      }
+    } else if (
+      lastUserInputAt > 0 &&
+      now - lastUserInputAt <= 2500 &&
+      !isBarsToggleBlocked() &&
+      !window.__tpoProgrammaticScroll &&
+      !window.__tpoReaderJumping &&
+      !(window.__tpoBookOpenGuardUntil && now < window.__tpoBookOpenGuardUntil && lastUserInputAt <= (window.__tpoBookOpenGuardAt || 0)) &&
+      !(window.__tpoModalClosedAt && now - window.__tpoModalClosedAt < 1000) &&
+      now >= suppressDeltaUntil
+    ) {
+      setBarsHidden(true, true);
     }
   });
 
@@ -2909,13 +3040,15 @@ const String _languageMenuBridgeScript = r'''
   function processBridgeScroll(target) {
     if (!target) return;
     var now = Date.now();
-    var maxScroll = getCachedMaxScroll(target, now);
     var rawTop = getTargetScrollTop(target);
+    var maxScroll = getCachedMaxScroll(target, now, rawTop);
     var top = Math.max(0, Math.min(rawTop, maxScroll));
 
     if (lastScrollEl !== target) {
       lastScrollEl = target;
       lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
       scrollAccum = 0;
       if ((top <= 24 || maxScroll <= 80) && isBodyBarsHidden()) {
         setBarsHidden(false);
@@ -2923,10 +3056,15 @@ const String _languageMenuBridgeScript = r'''
       return;
     }
 
-    if (getCachedBarsToggleBlocked(now) || maxScroll <= 80) {
+    var blocked = getCachedBarsToggleBlocked(now);
+    var isWinMode = !!(document.body && document.body.classList.contains('window-scroll'));
+    var hideMinMaxScroll = isWinMode ? 80 : (80 + COLLAPSE_SCROLL_RESERVE);
+    if (blocked || maxScroll <= 80 || (!barsHidden && maxScroll <= hideMinMaxScroll)) {
       lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
       scrollAccum = 0;
-      if (isBodyBarsHidden()) {
+      if (isBodyBarsHidden() && (blocked || maxScroll <= 80)) {
         setBarsHidden(false);
       }
       return;
@@ -2934,6 +3072,8 @@ const String _languageMenuBridgeScript = r'''
 
     if (top <= 24) {
       lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
       scrollAccum = 0;
       if (isBodyBarsHidden()) {
         setBarsHidden(false);
@@ -2941,13 +3081,60 @@ const String _languageMenuBridgeScript = r'''
       return;
     }
 
-    if (
+    var bookOpenGuardActive = !!(
+      window.__tpoBookOpenGuardUntil &&
+      now < window.__tpoBookOpenGuardUntil &&
+      lastUserInputAt <= (window.__tpoBookOpenGuardAt || 0)
+    );
+    var jumpActive = !!(
       window.__tpoProgrammaticScroll ||
-      (window.__tpoModalClosedAt && now - window.__tpoModalClosedAt < 700) ||
+      window.__tpoReaderJumping ||
+      bookOpenGuardActive ||
+      (window.__tpoModalClosedAt && now - window.__tpoModalClosedAt < 1000) ||
       document.querySelector('.reader-jump-loading-overlay') ||
       now < suppressDeltaUntil
+    );
+    if (jumpActive) {
+      if (window.__tpoProgrammaticScroll || window.__tpoReaderJumping) {
+        wasProgrammaticScroll = true;
+      }
+      lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
+      scrollAccum = 0;
+      return;
+    }
+
+    if (wasProgrammaticScroll) {
+      wasProgrammaticScroll = false;
+      programmaticEndedAt = now;
+      lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
+      scrollAccum = 0;
+      return;
+    }
+
+    if (
+      programmaticEndedAt &&
+      now - programmaticEndedAt < 250 &&
+      lastUserInputAt <= programmaticEndedAt
     ) {
       lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
+      scrollAccum = 0;
+      return;
+    }
+
+    if (
+      window.__tpoProgrammaticScrollEndedAt &&
+      now - window.__tpoProgrammaticScrollEndedAt < 300 &&
+      lastUserInputAt <= window.__tpoProgrammaticScrollEndedAt
+    ) {
+      lastScrollTop = top;
+      upPeakY = top;
+      downPeakY = top;
       scrollAccum = 0;
       return;
     }
@@ -2955,31 +3142,32 @@ const String _languageMenuBridgeScript = r'''
     var delta = top - lastScrollTop;
     lastScrollTop = top;
 
-    if (rawTop < 0 || rawTop > maxScroll) {
+    if (rawTop < 0 || rawTop > maxScroll + 1) {
       return;
     }
 
     if (now - lastUserInputAt > 2500 || Math.abs(delta) > 350) {
+      upPeakY = top;
+      downPeakY = top;
       scrollAccum = 0;
       return;
     }
 
-    if (Math.abs(delta) < 1) return;
-
-    if ((delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0)) {
-      scrollAccum = 0;
-    }
-
-    scrollAccum += delta;
-
-    if (scrollAccum > AUTO_HIDE_THRESHOLD) {
-      scrollAccum = 0;
-      if (!barsHidden) {
+    if (!barsHidden) {
+      upPeakY = Math.min(upPeakY, top);
+      if (top > AUTO_HIDE_MIN_TOP && top - upPeakY >= AUTO_HIDE_THRESHOLD) {
+        upPeakY = top;
+        downPeakY = top;
+        scrollAccum = 0;
         setBarsHidden(true);
       }
-    } else if (scrollAccum < -AUTO_SHOW_THRESHOLD) {
-      scrollAccum = 0;
-      if (barsHidden) {
+    } else {
+      downPeakY = Math.max(downPeakY, top);
+      var requiredShow = (now < hideBounceLockUntil && activeTouchSwipeY < 20) ? 52 : AUTO_SHOW_THRESHOLD;
+      if (downPeakY - top >= requiredShow) {
+        upPeakY = top;
+        downPeakY = top;
+        scrollAccum = 0;
         setBarsHidden(false);
       }
     }
@@ -2995,7 +3183,16 @@ const String _languageMenuBridgeScript = r'''
         return;
       }
     } else if (rawTarget.matches) {
-      if (rawTarget === lastScrollEl || rawTarget.matches('.reader-view-panel main.content-area, .ai-chat-view .ai-chat-messages')) {
+      if (rawTarget.closest && rawTarget.closest('.reader-pane.hidden')) {
+        return;
+      }
+      if (
+        rawTarget.matches('.reader-view-panel .reader-pane:not(.hidden) main.content-area:not([data-toc-view="true"]), .reader-view-panel main.content-area:not([data-toc-view="true"]), .ai-chat-view .ai-chat-messages')
+      ) {
+        var activePane = document.querySelector('.reader-pane:not(.hidden) main.content-area[data-active-pane="true"]');
+        if (activePane && rawTarget.matches('main.content-area') && rawTarget !== activePane) {
+          return;
+        }
         target = rawTarget;
       } else {
         return;

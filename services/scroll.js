@@ -183,12 +183,14 @@ export function computeNextHeaderVisibility({
   viewportHeight = 0,
   scrollHeight = 0,
   isJumping = false,
+  collapseReserve = 0,
 }) {
   const safeTop = Number.isFinite(top) ? top : 0;
   const hasRange = scrollHeight > viewportHeight && viewportHeight > 0;
   const maxScroll = hasRange ? Math.max(0, scrollHeight - viewportHeight) : Math.max(0, safeTop);
   const clampedTop = Math.max(0, Math.min(safeTop, maxScroll));
   const isBottomOverscroll = hasRange && safeTop > maxScroll + 1;
+  const safeReserve = Number.isFinite(collapseReserve) && collapseReserve > 0 ? collapseReserve : 0;
 
   if (viewportHeight > 0 && scrollHeight > 0 && maxScroll <= 80) {
     return { nextVisible: true, upPeakY: clampedTop, downPeakY: clampedTop };
@@ -204,8 +206,11 @@ export function computeNextHeaderVisibility({
   }
 
   if (isHeaderVisible) {
+    if (viewportHeight > 0 && scrollHeight > 0 && maxScroll <= 80 + safeReserve) {
+      return { nextVisible: true, upPeakY: clampedTop, downPeakY: clampedTop };
+    }
     const baseUp = Number.isFinite(upPeakY) ? Math.min(upPeakY, clampedTop) : clampedTop;
-    if (clampedTop > 64 && clampedTop - baseUp >= 36) {
+    if (clampedTop > 96 && clampedTop - baseUp >= 40) {
       return { nextVisible: false, upPeakY: clampedTop, downPeakY: clampedTop };
     }
     return { nextVisible: true, upPeakY: baseUp, downPeakY: clampedTop };
@@ -217,7 +222,7 @@ export function computeNextHeaderVisibility({
   }
 
   const baseDown = Number.isFinite(downPeakY) ? Math.max(downPeakY, clampedTop) : clampedTop;
-  if (baseDown - clampedTop >= 24) {
+  if (baseDown - clampedTop >= 30) {
     return { nextVisible: true, upPeakY: clampedTop, downPeakY: clampedTop };
   }
   return { nextVisible: false, upPeakY: clampedTop, downPeakY: baseDown };

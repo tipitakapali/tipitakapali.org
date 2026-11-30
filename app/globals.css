@@ -5569,7 +5569,12 @@ body.window-scroll {
   height: auto !important;
   min-height: 100dvh !important;
   overflow: visible !important;
+  overflow-anchor: none !important;
   display: block !important;
+}
+
+body.window-scroll .tpo-window-scroll-shell {
+  overflow: clip;
 }
 
 body.window-scroll .app-main-flex,
@@ -5684,17 +5689,21 @@ body.window-scroll .app-header {
   position: sticky;
   top: 0;
   z-index: 50;
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease !important;
 }
 
 body.window-scroll .app-header.hidden-header {
   margin-top: 0 !important;
   transform: translateY(-100%) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 body.window-scroll .book-tabs-bar {
   position: sticky;
   top: 50px;
   z-index: 45;
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease !important;
 }
 
 @media (min-width: 640px) {
@@ -5706,15 +5715,25 @@ body.window-scroll .book-tabs-bar {
 body.window-scroll .book-tabs-bar.hidden-tabs-bar {
   margin-top: 0 !important;
   height: var(--tabs-height) !important;
-  padding-top: 6px !important;
+  padding-top: 0 !important;
   padding-bottom: 0 !important;
-  transform: translateY(calc(-100% - 54px)) !important;
+  border-bottom: 1px solid var(--border-color) !important;
+  transform: translateY(calc(-100% - 50px)) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@media (min-width: 640px) {
+  body.window-scroll .book-tabs-bar.hidden-tabs-bar {
+    transform: translateY(calc(-100% - 52px)) !important;
+  }
 }
 
 body.window-scroll .content-header {
   position: sticky;
   top: calc(50px + var(--tabs-height, 38px));
   z-index: 30;
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease !important;
 }
 
 @media (min-width: 640px) {
@@ -5729,19 +5748,30 @@ body.window-scroll .content-header.hidden-scroll {
   padding-top: 6px !important;
   padding-bottom: 6px !important;
   border-bottom: 1px solid var(--border-color) !important;
-  transform: translateY(calc(-100% - 92px)) !important;
+  transform: translateY(calc(-100% - 88px)) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@media (min-width: 640px) {
+  body.window-scroll .content-header.hidden-scroll {
+    transform: translateY(calc(-100% - 90px)) !important;
+  }
 }
 
 body.window-scroll footer.app-footer {
   position: sticky;
   bottom: 0;
   z-index: 40;
+  transition: transform 0.24s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease !important;
 }
 
 body.window-scroll footer.app-footer.hidden-footer,
 body.window-scroll .app-footer.hidden-footer {
   margin-bottom: 0 !important;
   transform: translateY(100%) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Semantic SSR Book/Chapter/Translation Reader Shell */

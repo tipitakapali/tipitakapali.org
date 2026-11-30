@@ -1836,10 +1836,28 @@ void main() {
     () {
       expect(tipitakaWebBridgeScript, contains('.modal-backdrop'));
       expect(tipitakaWebBridgeScript, contains('window-scroll'));
+      expect(
+        tipitakaWebBridgeScript,
+        contains('body.window-scroll.tpo-bars-hidden .app-header'),
+      );
+      expect(
+        tipitakaWebBridgeScript,
+        contains('body.tpo-bars-hidden:not(.window-scroll) .app-header'),
+      );
       expect(tipitakaWebBridgeScript, contains('__tpoProgrammaticScroll'));
+      expect(
+        tipitakaWebBridgeScript,
+        contains('__tpoProgrammaticScrollEndedAt'),
+      );
+      expect(tipitakaWebBridgeScript, contains('__tpoReaderJumping'));
       expect(tipitakaWebBridgeScript, contains('__tpoModalClosedAt'));
       expect(tipitakaWebBridgeScript, contains('tipitaka:show-bars'));
       expect(tipitakaWebBridgeScript, contains('tipitaka:header-visibility'));
+      expect(tipitakaWebBridgeScript, contains('tipitaka:bridge-bars-visibility'));
+      expect(tipitakaWebBridgeScript, contains('__tpoNativeBarsBridge'));
+      expect(tipitakaWebBridgeScript, contains('__tpoBookOpenGuardUntil'));
+      expect(tipitakaWebBridgeScript, contains('COLLAPSE_SCROLL_RESERVE'));
+      expect(tipitakaWebBridgeScript, contains('overflow-anchor: none'));
       expect(tipitakaWebBridgeScript, contains('isDocScrollTarget'));
       expect(tipitakaWebBridgeScript, contains('data-toc-view="true"'));
     },

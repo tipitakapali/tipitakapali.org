@@ -566,6 +566,24 @@ export function TabProvider({ children }) {
     }
   }, [isHeaderVisible]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const onBridgeBarsVisibility = (e) => {
+      if (typeof e?.detail?.visible === 'boolean') {
+        setIsHeaderVisible(e.detail.visible);
+      }
+    };
+    const onShowBars = () => {
+      setIsHeaderVisible(true);
+    };
+    window.addEventListener('tipitaka:bridge-bars-visibility', onBridgeBarsVisibility);
+    window.addEventListener('tipitaka:show-bars', onShowBars);
+    return () => {
+      window.removeEventListener('tipitaka:bridge-bars-visibility', onBridgeBarsVisibility);
+      window.removeEventListener('tipitaka:show-bars', onShowBars);
+    };
+  }, []);
+
   const setIsSidebarOpen = useCallback((nextValue) => {
     const resolved =
       typeof nextValue === 'function' ? Boolean(nextValue(isSidebarOpenRef.current)) : Boolean(nextValue);
@@ -1233,6 +1251,11 @@ export function TabProvider({ children }) {
       );
       const effectiveActiveCode = keepActive ? sourceBookCode : cleanCode;
       if (!keepActive) {
+        if (typeof window !== 'undefined') {
+          const guardNow = Date.now();
+          window.__tpoBookOpenGuardAt = guardNow;
+          window.__tpoBookOpenGuardUntil = Math.max(window.__tpoBookOpenGuardUntil || 0, guardNow + 2500);
+        }
         setIsHeaderVisible(true);
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
           try {
@@ -1501,6 +1524,20 @@ export function TabProvider({ children }) {
               if (base[langKey]) return prevTrans;
               return { ...base, [langKey]: true };
             });
+          }
+        }
+
+        if (!keepActive) {
+          if (typeof window !== 'undefined') {
+            const guardNow = Date.now();
+            window.__tpoBookOpenGuardAt = guardNow;
+            window.__tpoBookOpenGuardUntil = Math.max(window.__tpoBookOpenGuardUntil || 0, guardNow + 1800);
+          }
+          setIsHeaderVisible(true);
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            try {
+              window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+            } catch (_) {}
           }
         }
 
@@ -1942,6 +1979,20 @@ export function TabProvider({ children }) {
           }
         }
 
+        if (!keepActive) {
+          if (typeof window !== 'undefined') {
+            const guardNow = Date.now();
+            window.__tpoBookOpenGuardAt = guardNow;
+            window.__tpoBookOpenGuardUntil = Math.max(window.__tpoBookOpenGuardUntil || 0, guardNow + 1800);
+          }
+          setIsHeaderVisible(true);
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            try {
+              window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+            } catch (_) {}
+          }
+        }
+
         if (hasTargetChapter || options.targetParaIndex !== undefined || rawParaNum || options.targetPage || options.highlightQuery) {
           setBookScrollIntent(cleanCode, {
             chapterIdx: hasTargetChapter ? targetChapIdx : undefined,
@@ -2365,10 +2416,22 @@ export function TabProvider({ children }) {
             updateUrlParams({ book: nextTab.bookCode, chapter: (nextTab.currentChapterIdx ?? 0) + 1, q: null, search: null });
           }
           persistTabs(newTabs, nextTab.bookCode);
+          setIsHeaderVisible(true);
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            try {
+              window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+            } catch (_) {}
+          }
         } else {
           setActiveBookCode(null);
           setTreeSelectedNode(null);
           updateUrlParams({ book: null, chapter: null, q: null, search: null });
+          setIsHeaderVisible(true);
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            try {
+              window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+            } catch (_) {}
+          }
         }
       } else {
         persistTabs(newTabs, activeBookCodeRef.current);
@@ -2428,6 +2491,12 @@ export function TabProvider({ children }) {
     updateUrlParams({ book: null, chapter: null, q: null, search: null });
     persistTabs([], null);
     setIsSidebarOpen(false);
+    setIsHeaderVisible(true);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+      } catch (_) {}
+    }
   }, [updateUrlParams, persistTabs, setIsSidebarOpen]);
 
   // Close tabs to the left of bookCode
@@ -2471,6 +2540,12 @@ export function TabProvider({ children }) {
           updateUrlParams({ book: nextTab.bookCode, chapter: (nextTab.currentChapterIdx ?? 0) + 1, q: null, search: null });
         }
         persistTabs(newTabs, nextTab.bookCode);
+        setIsHeaderVisible(true);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          try {
+            window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+          } catch (_) {}
+        }
       } else {
         persistTabs(newTabs, activeCode);
       }
@@ -2519,6 +2594,12 @@ export function TabProvider({ children }) {
           updateUrlParams({ book: nextTab.bookCode, chapter: (nextTab.currentChapterIdx ?? 0) + 1, q: null, search: null });
         }
         persistTabs(newTabs, nextTab.bookCode);
+        setIsHeaderVisible(true);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          try {
+            window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+          } catch (_) {}
+        }
       } else {
         persistTabs(newTabs, activeCode);
       }
@@ -2756,6 +2837,11 @@ export function TabProvider({ children }) {
     setIsSidebarOpenRaw(next);
     if (next) {
       setIsHeaderVisible(true);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+        } catch (_) {}
+      }
     }
   }, [setIsHeaderVisible]);
 

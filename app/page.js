@@ -351,7 +351,7 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
     <div
       className={
         useWindowScroll
-          ? 'min-h-screen min-h-[100dvh] w-full max-w-full flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]'
+          ? 'tpo-window-scroll-shell min-h-screen min-h-[100dvh] w-full max-w-full flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]'
           : 'h-screen h-[100dvh] w-full max-w-full flex flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]'
       }
     >

@@ -27,6 +27,11 @@ export default function WelcomeView() {
   const handleOpenTree = () => {
     setIsSidebarOpen(true);
     setIsHeaderVisible(true);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+      } catch (_) {}
+    }
   };
 
   const handleDictSearch = (e) => {

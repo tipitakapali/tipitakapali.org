@@ -528,12 +528,14 @@ export function computeNextHeaderVisibility({
   viewportHeight = 0,
   scrollHeight = 0,
   isJumping = false,
+  collapseReserve = 0,
 }) {
   const safeTop = Number.isFinite(top) ? top : 0;
   const hasRange = scrollHeight > viewportHeight && viewportHeight > 0;
   const maxScroll = hasRange ? Math.max(0, scrollHeight - viewportHeight) : Math.max(0, safeTop);
   const clampedTop = Math.max(0, Math.min(safeTop, maxScroll));
   const isBottomOverscroll = hasRange && safeTop > maxScroll + 1;
+  const safeReserve = Number.isFinite(collapseReserve) && collapseReserve > 0 ? collapseReserve : 0;
 
   if (viewportHeight > 0 && scrollHeight > 0 && maxScroll <= 80) {
     return { nextVisible: true, upPeakY: clampedTop, downPeakY: clampedTop };
@@ -549,8 +551,11 @@ export function computeNextHeaderVisibility({
   }
 
   if (isHeaderVisible) {
+    if (viewportHeight > 0 && scrollHeight > 0 && maxScroll <= 80 + safeReserve) {
+      return { nextVisible: true, upPeakY: clampedTop, downPeakY: clampedTop };
+    }
     const baseUp = Number.isFinite(upPeakY) ? Math.min(upPeakY, clampedTop) : clampedTop;
-    if (clampedTop > 64 && clampedTop - baseUp >= 36) {
+    if (clampedTop > 96 && clampedTop - baseUp >= 40) {
       return { nextVisible: false, upPeakY: clampedTop, downPeakY: clampedTop };
     }
     return { nextVisible: true, upPeakY: baseUp, downPeakY: clampedTop };
@@ -562,7 +567,7 @@ export function computeNextHeaderVisibility({
   }
 
   const baseDown = Number.isFinite(downPeakY) ? Math.max(downPeakY, clampedTop) : clampedTop;
-  if (baseDown - clampedTop >= 24) {
+  if (baseDown - clampedTop >= 30) {
     return { nextVisible: true, upPeakY: clampedTop, downPeakY: clampedTop };
   }
   return { nextVisible: false, upPeakY: clampedTop, downPeakY: baseDown };
@@ -4779,6 +4784,7 @@ const ReaderPane = memo(function ReaderPane({
   const isProgrammaticScrollRef = useRef(false);
   const programmaticScrollTimerRef = useRef(null);
   const programmaticSafetyTimerRef = useRef(null);
+  const jumpGraceUntilRef = useRef(0);
   const [isTargetScrollWaiting, setIsTargetScrollWaiting] = useState(false);
   const targetWaitTimeoutRef = useRef(null);
   const attemptScrollTimerRef = useRef(null);
@@ -4795,6 +4801,8 @@ const ReaderPane = memo(function ReaderPane({
   const scrollUpPeakYRef = useRef(0);
   const scrollDownPeakYRef = useRef(0);
   const touchPullStartYRef = useRef(null);
+  const lastUserScrollInputAtRef = useRef(0);
+  const toggleCooldownUntilRef = useRef(0);
   const [jumpPin, setJumpPin] = useState(null);
   const jumpPinRef = useRef(null);
   const pinJumpTarget = useCallback((nextPin) => {
@@ -4944,6 +4952,7 @@ const ReaderPane = memo(function ReaderPane({
   const performProgrammaticScroll = useCallback((container, offset, options = {}) => {
     if (!container) return;
     isProgrammaticScrollRef.current = true;
+    jumpGraceUntilRef.current = Date.now() + 1400;
     if (typeof window !== 'undefined') {
       window.__tpoProgrammaticScroll = true;
     }
@@ -4956,33 +4965,41 @@ const ReaderPane = memo(function ReaderPane({
     // Safety fallback: guarantee isProgrammaticScrollRef never remains stuck true if a scroll animation is superseded
     programmaticSafetyTimerRef.current = setTimeout(() => {
       isProgrammaticScrollRef.current = false;
+      jumpGraceUntilRef.current = Date.now() + 250;
       if (typeof window !== 'undefined') {
         window.__tpoProgrammaticScroll = false;
+        window.__tpoProgrammaticScrollEndedAt = Date.now();
       }
     }, 1200);
     smartScrollTo(container, offset, {
       scrollMotion: options.scrollMotion || 'fast',
       onComplete: () => {
         clearTimeout(programmaticSafetyTimerRef.current);
-        lastScrollYRef.current = safeOffset;
-        scrollUpPeakYRef.current = safeOffset;
-        scrollDownPeakYRef.current = safeOffset;
+        const settledTop = Math.max(0, getScrollTop());
+        const syncTop = settledTop > 0 || safeOffset === 0 ? settledTop : safeOffset;
+        lastScrollYRef.current = syncTop;
+        scrollUpPeakYRef.current = syncTop;
+        scrollDownPeakYRef.current = syncTop;
         programmaticScrollTimerRef.current = setTimeout(() => {
           isProgrammaticScrollRef.current = false;
+          jumpGraceUntilRef.current = Math.max(jumpGraceUntilRef.current, Date.now() + 350);
           if (typeof window !== 'undefined') {
             window.__tpoProgrammaticScroll = false;
+            window.__tpoProgrammaticScrollEndedAt = Date.now();
           }
         }, 150);
         if (options.onComplete) options.onComplete();
       },
     });
-  }, []);
+  }, [getScrollTop]);
 
   const cancelJump = useCallback(() => {
     isTabSwitchingRef.current = false;
     isProgrammaticScrollRef.current = false;
+    jumpGraceUntilRef.current = 0;
     if (typeof window !== 'undefined') {
       window.__tpoProgrammaticScroll = false;
+      window.__tpoReaderJumping = false;
     }
     clearTimeout(programmaticScrollTimerRef.current);
     clearTimeout(programmaticSafetyTimerRef.current);
@@ -5068,6 +5085,9 @@ const ReaderPane = memo(function ReaderPane({
       if (vpH > 0 && sH > 0 && sH - vpH <= 80) {
         isHeaderVisibleRef.current = true;
         setIsHeaderVisible?.(true);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+        }
       }
     }, 80);
     return () => clearTimeout(timer);
@@ -5077,8 +5097,15 @@ const ReaderPane = memo(function ReaderPane({
     const container = containerRef.current;
     const MODAL_GUARD_SELECTOR =
       '.modal-overlay, .modal-backdrop, .search-modal, .dict-dock-panel, .dict-overlay, .dict-panel-modal, .linked-def-modal-backdrop, [role="dialog"], [aria-modal="true"]';
+    const CHROME_GUARD_SELECTOR =
+      `${MODAL_GUARD_SELECTOR}, .app-header, .book-tabs-bar, aside.app-sidebar, footer.app-footer, .content-header`;
+    const clearBookOpenGuard = () => {
+      if (typeof window !== 'undefined') {
+        window.__tpoBookOpenGuardUntil = 0;
+      }
+    };
     const onUserInput = (e) => {
-      if (e?.target?.closest?.(MODAL_GUARD_SELECTOR)) return;
+      if (e?.target?.closest?.(CHROME_GUARD_SELECTOR)) return;
       if (
         e?.type === 'wheel' &&
         typeof window !== 'undefined' &&
@@ -5087,40 +5114,79 @@ const ReaderPane = memo(function ReaderPane({
       ) {
         return;
       }
+      let isScrollbarClick = false;
       if (e?.type === 'mousedown') {
         const intentTs = paneScrollIntentRef.current?.timestamp;
-        const isScrollbarClick =
-          container &&
-          typeof e.clientX === 'number' &&
-          e.clientX >= container.getBoundingClientRect().right - 20;
+        const rectRight = container
+          ? container.getBoundingClientRect().right
+          : (typeof window !== 'undefined' ? window.innerWidth : 0);
+        isScrollbarClick =
+          e.button === 1 ||
+          (typeof e.clientX === 'number' &&
+            rectRight > 0 &&
+            e.clientX >= (useWindowScrollRef.current && typeof window !== 'undefined' ? window.innerWidth : rectRight) - 20);
+        if (e.currentTarget === window && !isScrollbarClick) {
+          return;
+        }
         if (intentTs && Date.now() - intentTs < 350 && !isScrollbarClick) {
           return;
         }
       }
       if (e?.type === 'touchstart' && e.touches?.length === 1) {
         touchPullStartYRef.current = e.touches[0].clientY;
-      } else if (e?.type === 'touchmove' && e.touches?.length === 1 && touchPullStartYRef.current !== null) {
-        const pullDeltaY = e.touches[0].clientY - touchPullStartYRef.current;
-        // Reveal hidden bars on downward pull near top even when WebView clamps scrollTop at 0 (no scroll event)
-        if (pullDeltaY >= 28 && !isHeaderVisibleRef.current && getScrollTop() <= 24) {
-          isHeaderVisibleRef.current = true;
-          setIsHeaderVisible?.(true);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
-          }
-          touchPullStartYRef.current = e.touches[0].clientY;
+        const nowTs = Date.now();
+        if (!lastUserScrollInputAtRef.current || nowTs - lastUserScrollInputAtRef.current > 350) {
+          const curTop = Math.max(0, getScrollTop());
+          scrollUpPeakYRef.current = curTop;
+          scrollDownPeakYRef.current = curTop;
         }
+      } else if (e?.type === 'touchmove' && e.touches?.length === 1) {
+        if (touchPullStartYRef.current === null) {
+          touchPullStartYRef.current = e.touches[0].clientY;
+        } else {
+          const pullDeltaY = e.touches[0].clientY - touchPullStartYRef.current;
+          // Reveal hidden bars on downward pull near top even when WebView clamps scrollTop at 0 (no scroll event)
+          if (pullDeltaY >= 28 && !isHeaderVisibleRef.current && getScrollTop() <= 24) {
+            isHeaderVisibleRef.current = true;
+            setIsHeaderVisible?.(true);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+            }
+            touchPullStartYRef.current = e.touches[0].clientY;
+          }
+          if (Math.abs(pullDeltaY) >= 4) {
+            lastUserScrollInputAtRef.current = Date.now();
+            clearBookOpenGuard();
+          }
+        }
+      } else if (e?.type === 'touchend') {
+        touchPullStartYRef.current = null;
+      } else if (e?.type === 'wheel' || (e?.type === 'mousedown' && isScrollbarClick)) {
+        lastUserScrollInputAtRef.current = Date.now();
+        clearBookOpenGuard();
       }
       if (!anchorPinRef.current.resizing) {
         anchorPinRef.current.active = false;
       }
       onColumnUserInteract?.(tab.bookCode);
-      cancelJump();
+      if (e?.type !== 'touchend') {
+        cancelJump();
+      }
+    };
+    const onShowBars = () => {
+      lastUserScrollInputAtRef.current = 0;
+      toggleCooldownUntilRef.current = Date.now() + 450;
+      const curTop = Math.max(0, getScrollTop());
+      lastScrollYRef.current = curTop;
+      scrollUpPeakYRef.current = curTop;
+      scrollDownPeakYRef.current = curTop;
     };
     const onKeyDown = (e) => {
-      if (!useWindowScroll || !isVisible) return;
+      if (!isVisible || (!useWindowScroll && !isActive)) return;
       if (e?.target?.closest?.(`input, textarea, select, [contenteditable="true"], ${MODAL_GUARD_SELECTOR}`)) return;
       if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+        lastUserScrollInputAtRef.current = Date.now();
+        clearBookOpenGuard();
         if (!anchorPinRef.current.resizing) {
           anchorPinRef.current.active = false;
         }
@@ -5131,29 +5197,41 @@ const ReaderPane = memo(function ReaderPane({
       container.addEventListener('wheel', onUserInput, { passive: true });
       container.addEventListener('touchstart', onUserInput, { passive: true });
       container.addEventListener('touchmove', onUserInput, { passive: true });
+      container.addEventListener('touchend', onUserInput, { passive: true });
       container.addEventListener('mousedown', onUserInput, { passive: true });
     }
     if (useWindowScroll && isVisible && typeof window !== 'undefined') {
       window.addEventListener('wheel', onUserInput, { passive: true });
       window.addEventListener('touchstart', onUserInput, { passive: true });
       window.addEventListener('touchmove', onUserInput, { passive: true });
+      window.addEventListener('touchend', onUserInput, { passive: true });
+      window.addEventListener('mousedown', onUserInput, { passive: true });
+    }
+    if (isVisible && (useWindowScroll || isActive) && typeof window !== 'undefined') {
       window.addEventListener('keydown', onKeyDown, { passive: true });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('tipitaka:show-bars', onShowBars);
     }
     return () => {
       if (container) {
         container.removeEventListener('wheel', onUserInput);
         container.removeEventListener('touchstart', onUserInput);
         container.removeEventListener('touchmove', onUserInput);
+        container.removeEventListener('touchend', onUserInput);
         container.removeEventListener('mousedown', onUserInput);
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('wheel', onUserInput);
         window.removeEventListener('touchstart', onUserInput);
         window.removeEventListener('touchmove', onUserInput);
+        window.removeEventListener('touchend', onUserInput);
+        window.removeEventListener('mousedown', onUserInput);
         window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('tipitaka:show-bars', onShowBars);
       }
     };
-  }, [cancelJump, onColumnUserInteract, tab.bookCode, tab.isLoading, tab.viewMode, isTocMode, hasRenderableChapters, useWindowScroll, isVisible]);
+  }, [cancelJump, getScrollTop, onColumnUserInteract, setIsHeaderVisible, tab.bookCode, tab.isLoading, tab.viewMode, isTocMode, hasRenderableChapters, useWindowScroll, isVisible, isActive]);
 
   // Task 3: Reading-position anchor preservation across Left/Right dock open, close, resize, and sidebar toggles
   const captureReadingAnchor = useCallback(
@@ -5253,8 +5331,10 @@ const ReaderPane = memo(function ReaderPane({
       clearTimeout(programmaticScrollTimerRef.current);
       programmaticScrollTimerRef.current = setTimeout(() => {
         isProgrammaticScrollRef.current = false;
+        jumpGraceUntilRef.current = Date.now() + 250;
         if (typeof window !== 'undefined') {
           window.__tpoProgrammaticScroll = false;
+          window.__tpoProgrammaticScrollEndedAt = Date.now();
         }
       }, 120);
     }
@@ -5338,8 +5418,10 @@ const ReaderPane = memo(function ReaderPane({
       clearTimeout(programmaticScrollTimerRef.current);
       programmaticScrollTimerRef.current = setTimeout(() => {
         isProgrammaticScrollRef.current = false;
+        jumpGraceUntilRef.current = Date.now() + 250;
         if (typeof window !== 'undefined') {
           window.__tpoProgrammaticScroll = false;
+          window.__tpoProgrammaticScrollEndedAt = Date.now();
         }
       }, 150);
     }
@@ -5450,8 +5532,10 @@ const ReaderPane = memo(function ReaderPane({
       clearTimeout(programmaticScrollTimerRef.current);
       programmaticScrollTimerRef.current = setTimeout(() => {
         isProgrammaticScrollRef.current = false;
+        jumpGraceUntilRef.current = Date.now() + 250;
         if (typeof window !== 'undefined') {
           window.__tpoProgrammaticScroll = false;
+          window.__tpoProgrammaticScrollEndedAt = Date.now();
         }
       }, 160);
       setScrollTop(safePos, 'auto');
@@ -6111,6 +6195,11 @@ const ReaderPane = memo(function ReaderPane({
             jumpResizeObserverRef.current.disconnect();
             jumpResizeObserverRef.current = null;
           }
+          jumpGraceUntilRef.current = Date.now() + 250;
+          if (typeof window !== 'undefined') {
+            window.__tpoReaderJumping = false;
+            window.__tpoProgrammaticScrollEndedAt = Date.now();
+          }
         };
 
         const tick = () => {
@@ -6244,6 +6333,11 @@ const ReaderPane = memo(function ReaderPane({
           if (jumpResizeObserverRef.current) {
             jumpResizeObserverRef.current.disconnect();
             jumpResizeObserverRef.current = null;
+          }
+          jumpGraceUntilRef.current = Date.now() + 250;
+          if (typeof window !== 'undefined') {
+            window.__tpoReaderJumping = false;
+            window.__tpoProgrammaticScrollEndedAt = Date.now();
           }
         };
 
@@ -6946,7 +7040,21 @@ const ReaderPane = memo(function ReaderPane({
         !paneScrollIntent?.highlightQuery
       ) {
         if (chapterIdx === 0) {
-          performProgrammaticScroll(containerRef.current, 0, { scrollMotion: settings?.scrollMotion || 'fast' });
+          if (getScrollTop() > 2 || !targetChapEl || targetChapEl.classList?.contains('chapter-placeholder')) {
+            performProgrammaticScroll(containerRef.current, 0, { scrollMotion: settings?.scrollMotion || 'fast' });
+          } else {
+            jumpGraceUntilRef.current = Math.max(jumpGraceUntilRef.current, Date.now() + 800);
+          }
+          if (
+            (isWaitingForContent ||
+              !targetChapEl ||
+              targetChapEl.classList?.contains('chapter-placeholder') ||
+              (hasTransLayers && !areaTranslationSettled(targetChapEl, { includeHost: true }))) &&
+            retries < effectiveMaxRetries - 5
+          ) {
+            scheduleAttemptScroll(50);
+            return;
+          }
           hasInitialRestoredRef.current = true;
           saveTabScroll(activeTab.bookCode, 0);
           const firstP = containerRef.current.querySelector('[data-para]');
@@ -7034,6 +7142,8 @@ const ReaderPane = memo(function ReaderPane({
       if (retries < effectiveMaxRetries) {
         scheduleAttemptScroll(50);
       } else {
+        hasInitialRestoredRef.current = true;
+        jumpGraceUntilRef.current = Math.max(jumpGraceUntilRef.current, Date.now() + 450);
         clearTargetScrollIntent(activeTab.bookCode);
         setIsTargetScrollWaiting(false);
       }
@@ -7305,6 +7415,16 @@ const ReaderPane = memo(function ReaderPane({
   const runPostScrollWorkRef = useRef(runPostScrollWork);
   runPostScrollWorkRef.current = runPostScrollWork;
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isVisible) return;
+    window.__tpoReaderJumping = Boolean(
+      tab.isLoading || paneScrollIntent || paraJumpRef.current.key || chapterJumpRef.current.key
+    );
+    return () => {
+      window.__tpoReaderJumping = false;
+    };
+  }, [isVisible, paneScrollIntent, tab.isLoading]);
+
   // Direct fast scroll listener — auto-toggles header/footer, preserves tab scroll, drives parallel sync & defers heavy DOM work until scroll settles
   const processScrollTop = useCallback(
     (top) => {
@@ -7312,22 +7432,73 @@ const ReaderPane = memo(function ReaderPane({
 
       lastScrollYRef.current = top;
 
-      const isJumping = Boolean(isProgrammaticScrollRef.current || paraJumpRef.current.key || chapterJumpRef.current.key);
-      const { height: vpHeight, scrollHeight: vpScrollHeight } = getCachedViewportBounds(top);
-      const { nextVisible, upPeakY, downPeakY } = computeNextHeaderVisibility({
-        top,
-        isHeaderVisible: isHeaderVisibleRef.current,
-        upPeakY: scrollUpPeakYRef.current,
-        downPeakY: scrollDownPeakYRef.current,
-        viewportHeight: vpHeight,
-        scrollHeight: vpScrollHeight,
-        isJumping,
-      });
-      scrollUpPeakYRef.current = upPeakY;
-      scrollDownPeakYRef.current = downPeakY;
-      if (nextVisible !== isHeaderVisibleRef.current) {
-        isHeaderVisibleRef.current = nextVisible;
-        setIsHeaderVisible?.(nextVisible);
+      const bridgeOwnsScrollBars = Boolean(
+        typeof window !== 'undefined' && window.__tpoNativeBarsBridge
+      );
+      if (bridgeOwnsScrollBars) {
+        scrollUpPeakYRef.current = top;
+        scrollDownPeakYRef.current = top;
+      } else {
+        const now = Date.now();
+        const modalJustClosed = Boolean(
+          typeof window !== 'undefined' &&
+            window.__tpoModalClosedAt &&
+            now - window.__tpoModalClosedAt < 1000
+        );
+        const bookOpenGuardActive = Boolean(
+          typeof window !== 'undefined' &&
+            window.__tpoBookOpenGuardUntil &&
+            now < window.__tpoBookOpenGuardUntil &&
+            lastUserScrollInputAtRef.current <= (window.__tpoBookOpenGuardAt || 0)
+        );
+        const progEndedRecently = Boolean(
+          typeof window !== 'undefined' &&
+            window.__tpoProgrammaticScrollEndedAt &&
+            now - window.__tpoProgrammaticScrollEndedAt < 300 &&
+            lastUserScrollInputAtRef.current <= window.__tpoProgrammaticScrollEndedAt
+        );
+        const isJumping = Boolean(
+          activeTabRef.current?.isLoading ||
+            isProgrammaticScrollRef.current ||
+            paraJumpRef.current.key ||
+            chapterJumpRef.current.key ||
+            paneScrollIntentRef.current ||
+            now < jumpGraceUntilRef.current ||
+            now < toggleCooldownUntilRef.current ||
+            modalJustClosed ||
+            bookOpenGuardActive ||
+            progEndedRecently ||
+            (typeof window !== 'undefined' &&
+              (window.__tpoProgrammaticScroll || window.__tpoReaderJumping))
+        );
+        const { height: vpHeight, scrollHeight: vpScrollHeight } = getCachedViewportBounds(top);
+        let { nextVisible, upPeakY, downPeakY } = computeNextHeaderVisibility({
+          top,
+          isHeaderVisible: isHeaderVisibleRef.current,
+          upPeakY: scrollUpPeakYRef.current,
+          downPeakY: scrollDownPeakYRef.current,
+          viewportHeight: vpHeight,
+          scrollHeight: vpScrollHeight,
+          isJumping,
+          collapseReserve: useWindowScrollRef.current ? 0 : 260,
+        });
+        if (isHeaderVisibleRef.current && nextVisible === false) {
+          const recentUserScroll =
+            lastUserScrollInputAtRef.current > 0 &&
+            now - lastUserScrollInputAtRef.current <= 2500;
+          if (!recentUserScroll) {
+            nextVisible = true;
+            upPeakY = top;
+            downPeakY = top;
+          }
+        }
+        scrollUpPeakYRef.current = upPeakY;
+        scrollDownPeakYRef.current = downPeakY;
+        if (nextVisible !== isHeaderVisibleRef.current) {
+          isHeaderVisibleRef.current = nextVisible;
+          toggleCooldownUntilRef.current = now + (useWindowScrollRef.current ? 480 : 540);
+          setIsHeaderVisible?.(nextVisible);
+        }
       }
 
       const curTabNow = activeTabRef.current;
@@ -7392,7 +7563,11 @@ const ReaderPane = memo(function ReaderPane({
     scrollUpPeakYRef.current = initTop;
     scrollDownPeakYRef.current = initTop;
     if (initTop <= 24 && !isHeaderVisibleRef.current) {
+      isHeaderVisibleRef.current = true;
       setIsHeaderVisible?.(true);
+      try {
+        window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+      } catch (_) {}
     }
     const onWinScroll = () => {
       if (!useWindowScrollRef.current) return;
@@ -7775,6 +7950,11 @@ const ReaderPane = memo(function ReaderPane({
     }
     setIsSidebarOpen(true);
     setIsHeaderVisible(true);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('tipitaka:show-bars'));
+      } catch (_) {}
+    }
   };
 
   const handleNikayaClick = (e) => {
@@ -7851,8 +8031,10 @@ const ReaderPane = memo(function ReaderPane({
       clearTimeout(programmaticScrollTimerRef.current);
       programmaticScrollTimerRef.current = setTimeout(() => {
         isProgrammaticScrollRef.current = false;
+        jumpGraceUntilRef.current = Date.now() + 250;
         if (typeof window !== 'undefined') {
           window.__tpoProgrammaticScroll = false;
+          window.__tpoProgrammaticScrollEndedAt = Date.now();
         }
       }, 120);
     },
@@ -8086,7 +8268,7 @@ const ReaderPane = memo(function ReaderPane({
       {/* Dynamic Auto-Hiding Breadcrumbs Bar & Quick Alongside (Mūla / Aṭṭha / Ṭīkā) Controls */}
       <div
         ref={contentHeaderRef}
-        className={`content-header z-30 transition-all duration-200 flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-b text-xs select-none shrink-0 ${
+        className={`content-header z-30 flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-b text-xs select-none shrink-0 ${
           isColumnsMode && isActive
             ? 'bg-[var(--bg-secondary)] border-[var(--accent)]/50'
             : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'
