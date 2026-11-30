@@ -89,6 +89,7 @@
 - A2A Agent Card: `GET https://tipitakapali.org/.well-known/agent-card.json`
 - Canonical XML Sitemap: `GET https://tipitakapali.org/sitemap.xml`
 - Human Guide & Help: `https://tipitakapali.org/info`
+- Official Offline Apps (Android, iOS, Windows, macOS): `https://tipitakapali.org/download`
 - Offline-Capable Pāḷi Script Converter (17 scripts): `https://tipitakapali.org/pali-script-converter`
 
 ## Multilingual Translation Deep-Linking Guide (23 Languages)

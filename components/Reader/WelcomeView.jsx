@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Search, BookSearch, PanelLeft, History, Sparkles, Languages, Info, ArrowRightLeft } from 'lucide-react';
+import { Search, BookSearch, PanelLeft, History, Sparkles, Languages, Info, ArrowRightLeft, Download } from 'lucide-react';
 import { useTabs } from '../../context/TabContext';
 import { useDictionary } from '../../context/DictionaryContext';
 import { useThemeSettings } from '../../context/ThemeSettingsContext';
@@ -19,10 +19,11 @@ export default function WelcomeView() {
 
   // Light variants for light/sepia to avoid harsh black on light UI
   const isLightBadge = settings?.theme === 'classic' || settings?.theme === 'white' || settings?.theme === 'sepia';
-  const showAndroidBadge = process.env.NEXT_PUBLIC_OFFLINE_APP !== 'true';
+  const isOfflineApp = process.env.NEXT_PUBLIC_OFFLINE_APP === 'true';
   const appStoreSrc = isLightBadge ? '/download-on-the-app-store-light.svg' : '/download-on-the-app-store.svg';
   const playStoreSrc = isLightBadge ? '/Google_Play_Store_badge_EN_light.svg' : '/Google_Play_Store_badge_EN.svg';
-  const desktopSrc = isLightBadge ? '/download-for-desktop-light.svg' : '/download-for-desktop.svg';
+  const macAppStoreSrc = isLightBadge ? '/download-on-the-mac-app-store-light.svg' : '/download-on-the-mac-app-store.svg';
+  const microsoftStoreSrc = isLightBadge ? '/get-it-from-microsoft-light.svg' : '/get-it-from-microsoft.svg';
 
   const handleOpenTree = () => {
     setIsSidebarOpen(true);
@@ -209,62 +210,91 @@ export default function WelcomeView() {
           />
         </form>
       </div>
-      {/* Store & App Download Links — theme-aware: card wrapper softens black badges on light */}
+      {/* Store & App Download Links — theme-aware & web-only for App Store compliance */}
       <div className="w-full mt-7 pt-5 border-t border-[var(--border-color)]/60 flex flex-col items-center gap-2.5 select-none">
-        <p className="text-[11px] font-semibold tracking-wider uppercase text-[var(--text-muted)]">
-          Get Tipiṭaka Pāḷi for Mobile & Desktop
-        </p>
-        <div className="welcome-badges flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-          {/* iOS App Store */}
-          <a
-            href="https://apps.apple.com/vn/app/tipitaka-pali-cst/id6743404213"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
-            title="Download on the App Store (iOS / iPadOS / macOS)"
-          >
-            <img
-              src={appStoreSrc}
-              alt="Download on the App Store"
-              className="h-[38px] sm:h-[40px] w-auto object-contain block"
-            />
-          </a>
+        {!isOfflineApp && (
+          <>
+            <p className="text-[11px] font-semibold tracking-wider uppercase text-[var(--text-muted)]">
+              Get Tipiṭaka Pāḷi Offline Apps
+            </p>
+            <div className="welcome-badges flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+              {/* Android Google Play */}
+              <a
+                href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
+                title="Get it on Google Play (Android)"
+              >
+                <img
+                  src={playStoreSrc}
+                  alt="Get it on Google Play"
+                  className="h-[38px] sm:h-[40px] w-auto object-contain block"
+                />
+              </a>
 
-          {/* Google Play Store (web only — omitted in offline app bundles) */}
-          {showAndroidBadge && (
-            <a
-              href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
-              title="Get it on Google Play (Android)"
-            >
-              <img
-                src={playStoreSrc}
-                alt="Get it on Google Play"
-                className="h-[38px] sm:h-[40px] w-auto object-contain block"
-              />
-            </a>
-          )}
+              {/* iPhone & iPad App Store */}
+              <a
+                href="https://apps.apple.com/app/id6743404213"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
+                title="Download on the App Store (iPhone &amp; iPad)"
+              >
+                <img
+                  src={appStoreSrc}
+                  alt="Download on the App Store"
+                  className="h-[38px] sm:h-[40px] w-auto object-contain block"
+                />
+              </a>
 
-          {/* Desktop Releases */}
-          <a
-            href="https://github.com/tipitakapali/tipitakapali.org/releases"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
-            title="Download for Desktop (Windows, macOS, Linux)"
-          >
-            <img
-              src={desktopSrc}
-              alt="Download for Desktop"
-              className="h-[38px] sm:h-[40px] w-auto object-contain block"
-            />
-          </a>
-        </div>
+              {/* Windows Microsoft Store */}
+              <a
+                href="https://apps.microsoft.com/detail/9nl71sjp2xmh"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
+                title="Get it from Microsoft Store (Windows)"
+              >
+                <img
+                  src={microsoftStoreSrc}
+                  alt="Get it from Microsoft"
+                  className="h-[38px] sm:h-[40px] w-auto object-contain block"
+                />
+              </a>
+
+              {/* macOS Mac App Store */}
+              <a
+                href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
+                title="Download on the Mac App Store (macOS)"
+              >
+                <img
+                  src={macAppStoreSrc}
+                  alt="Download on the Mac App Store"
+                  className="h-[38px] sm:h-[40px] w-auto object-contain block"
+                />
+              </a>
+            </div>
+          </>
+        )}
 
         {/* About & Standalone Tools — beneath the store badges (theme-aware accent pills) */}
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          {!isOfflineApp && (
+            <a
+              href="/download"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] shadow-sm transition-all duration-200 hover:border-[var(--accent)] hover:text-[var(--accent)] hover:shadow-md active:scale-95"
+              title="Download official Tipiṭaka Pāḷi offline apps for Android, iPhone, Windows &amp; macOS"
+            >
+              <Download size={13} className="shrink-0 text-[var(--accent)] transition-transform duration-200 group-hover:scale-110" />
+              <span>Download Apps</span>
+            </a>
+          )}
           <a
             href="/info"
             target="_blank"

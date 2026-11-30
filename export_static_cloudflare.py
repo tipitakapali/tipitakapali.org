@@ -709,6 +709,9 @@ def generate_cloudflare_redirects(dist_dir: Path):
 /api/book/:code/paragraphs             /api/book/:code/paragraphs.json            200
 /api/book/:code/translation/:lang      /api/book/:code/translation/:lang.json     200
 /api/book/:code                        /api/book/:code.json                       200
+/info                                  /info.html                                 200
+/pali-script-converter                 /pali-script-converter.html                200
+/download                              /download.html                             200
 
 # 2. SPA Fallbacks are handled by scoped Functions (functions/book + functions/chapter)
 # 3. Legacy URLs - handled by 404.html (Lost in Samsara)
@@ -896,6 +899,7 @@ for (const [routePath, outRel] of [
   ['/', 'index.md'],
   ['/info', 'info.md'],
   ['/pali-script-converter', 'pali-script-converter.md'],
+  ['/download', 'download.md'],
 ]) {
   const res = mdEngine.renderPath(routePath);
   if (res && res.markdown) {

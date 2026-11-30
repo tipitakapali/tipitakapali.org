@@ -172,19 +172,6 @@ export default function HelpGuideContent({ showTabBar = true }) {
               Download Tipiṭaka Pāḷi App for Offline Study
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-              <a
-                href="https://apps.apple.com/vn/app/tipitaka-pali-cst/id6743404213"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download on the App Store (iOS / iPadOS / macOS)"
-              >
-                <img
-                  src="/download-on-the-app-store.svg"
-                  alt="Download on the App Store"
-                  className="h-[34px] sm:h-[36px] w-auto object-contain"
-                />
-              </a>
               {SHOW_ANDROID_BADGE && (
                 <a
                   href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
@@ -201,19 +188,57 @@ export default function HelpGuideContent({ showTabBar = true }) {
                 </a>
               )}
               <a
-                href="https://github.com/tipitakapali/tipitakapali.org/releases"
+                href="https://apps.apple.com/app/id6743404213"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download for Desktop (Windows, macOS, Linux)"
+                title="Download on the App Store (iPhone &amp; iPad)"
               >
                 <img
-                  src="/download-for-desktop.svg"
-                  alt="Download for Desktop"
+                  src="/download-on-the-app-store.svg"
+                  alt="Download on the App Store"
+                  className="h-[34px] sm:h-[36px] w-auto object-contain"
+                />
+              </a>
+              {SHOW_ANDROID_BADGE && (
+                <a
+                  href="https://apps.microsoft.com/detail/9nl71sjp2xmh"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                  title="Get it from Microsoft Store (Windows)"
+                >
+                  <img
+                    src="/get-it-from-microsoft.svg"
+                    alt="Get it from Microsoft"
+                    className="h-[34px] sm:h-[36px] w-auto object-contain"
+                  />
+                </a>
+              )}
+              <a
+                href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                title="Download on the Mac App Store (macOS)"
+              >
+                <img
+                  src="/download-on-the-mac-app-store.svg"
+                  alt="Download on the Mac App Store"
                   className="h-[34px] sm:h-[36px] w-auto object-contain"
                 />
               </a>
             </div>
+            {SHOW_ANDROID_BADGE && (
+              <a
+                href="/download"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-1 mt-0.5"
+              >
+                All Downloads &amp; Offline Guide <ExternalLink size={10} />
+              </a>
+            )}
           </div>
         </section>
 
@@ -880,22 +905,9 @@ export default function HelpGuideContent({ showTabBar = true }) {
               Install Tipiṭaka Pāḷi on your devices
             </div>
             <div className="text-[11px] text-[var(--text-muted)] max-w-md">
-              Available on iOS, iPadOS, macOS, Android, Windows, and Linux with full offline capability.
+              Available on Android, iPhone &amp; iPad, Windows, and macOS with full offline capability.
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 mt-1">
-              <a
-                href="https://apps.apple.com/vn/app/tipitaka-pali-cst/id6743404213"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download on the App Store (iOS / iPadOS / macOS)"
-              >
-                <img
-                  src="/download-on-the-app-store.svg"
-                  alt="Download on the App Store"
-                  className="h-[34px] sm:h-[36px] w-auto object-contain"
-                />
-              </a>
               {SHOW_ANDROID_BADGE && (
                 <a
                   href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
@@ -912,19 +924,57 @@ export default function HelpGuideContent({ showTabBar = true }) {
                 </a>
               )}
               <a
-                href="https://github.com/tipitakapali/tipitakapali.org/releases"
+                href="https://apps.apple.com/app/id6743404213"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download for Desktop (Windows, macOS, Linux)"
+                title="Download on the App Store (iPhone &amp; iPad)"
               >
                 <img
-                  src="/download-for-desktop.svg"
-                  alt="Download for Desktop"
+                  src="/download-on-the-app-store.svg"
+                  alt="Download on the App Store"
+                  className="h-[34px] sm:h-[36px] w-auto object-contain"
+                />
+              </a>
+              {SHOW_ANDROID_BADGE && (
+                <a
+                  href="https://apps.microsoft.com/detail/9nl71sjp2xmh"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                  title="Get it from Microsoft Store (Windows)"
+                >
+                  <img
+                    src="/get-it-from-microsoft.svg"
+                    alt="Get it from Microsoft"
+                    className="h-[34px] sm:h-[36px] w-auto object-contain"
+                  />
+                </a>
+              )}
+              <a
+                href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                title="Download on the Mac App Store (macOS)"
+              >
+                <img
+                  src="/download-on-the-mac-app-store.svg"
+                  alt="Download on the Mac App Store"
                   className="h-[34px] sm:h-[36px] w-auto object-contain"
                 />
               </a>
             </div>
+            {SHOW_ANDROID_BADGE && (
+              <a
+                href="/download"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-1 mt-0.5"
+              >
+                All Downloads &amp; Offline Guide <ExternalLink size={10} />
+              </a>
+            )}
           </div>
 
           {/* Closing Blessing */}

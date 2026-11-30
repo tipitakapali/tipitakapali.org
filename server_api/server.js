@@ -486,6 +486,8 @@ async function main() {
     '/info.html',
     '/pali-script-converter',
     '/pali-script-converter.html',
+    '/download',
+    '/download.html',
     '/privacy_policy.html',
     '/privacy_policy.md',
     '/terms_of_service.html',

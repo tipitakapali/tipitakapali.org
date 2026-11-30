@@ -268,11 +268,12 @@ def generate_all_sitemaps(books, chapters, site_url, db_dir=None):
     sitemaps = {}
     child_order = []
 
-    # 1. sitemap-main.xml (5 site pages + 217 Roman books + 2,695 Roman chapters)
+    # 1. sitemap-main.xml (6 site pages + 217 Roman books + 2,695 Roman chapters)
     main_entries = [
         (f"{site_url}/", "weekly", "1.0"),
         (f"{site_url}/info", "monthly", "0.85"),
         (f"{site_url}/pali-script-converter", "monthly", "0.85"),
+        (f"{site_url}/download", "monthly", "0.85"),
         (f"{site_url}/privacy_policy.html", "yearly", "0.3"),
         (f"{site_url}/terms_of_service.html", "yearly", "0.3"),
     ]
@@ -536,9 +537,10 @@ Always ground every claim with exact canonical coordinates so users can click st
 - Translation Sentences (static): `GET {site_url}/api/book/{{book_code}}/translation/{{lang}}.sentences.json`
 
 ## Key Links & Machine Discovery
-- **Markdown for Agents (`Accept: text/markdown`)**: Any canonical HTML URL (`/`, `/info`, `/pali-script-converter`, `/book/{{book_code}}`, `/book/{{script}}.{{book_code}}/{{chapter}}`, `/translation/{{lang}}/{{book_code}}/{{chapter}}`) supports HTTP content negotiation with `Accept: text/markdown` and returns `Content-Type: text/markdown; charset=utf-8` + `x-markdown-tokens`.
+- **Markdown for Agents (`Accept: text/markdown`)**: Any canonical HTML URL (`/`, `/info`, `/pali-script-converter`, `/download`, `/book/{{book_code}}`, `/book/{{script}}.{{book_code}}/{{chapter}}`, `/translation/{{lang}}/{{book_code}}/{{chapter}}`) supports HTTP content negotiation with `Accept: text/markdown` and returns `Content-Type: text/markdown; charset=utf-8` + `x-markdown-tokens`.
 - [Home & Tipiṭaka Reader]({site_url}/)
 - [About, Features & User Guide]({site_url}/info)
+- [Download Offline Apps (Android, iOS, Windows, macOS)]({site_url}/download)
 - [Pāḷi Script Converter (17 scripts, Velthuis)]({site_url}/pali-script-converter)
 - [Full 217-Book Catalog & Complete API Docs]({site_url}/llms-full.txt)
 - [Canonical XML Sitemap]({site_url}/sitemap.xml)
@@ -653,6 +655,7 @@ def generate_llms_full_txt(site_url, books, catalog, bold_def_count=387006):
         f"- A2A Agent Card: `GET {site_url}/.well-known/agent-card.json`",
         f"- Canonical XML Sitemap: `GET {site_url}/sitemap.xml`",
         f"- Human Guide & Help: `{site_url}/info`",
+        f"- Official Offline Apps (Android, iOS, Windows, macOS): `{site_url}/download`",
         f"- Offline-Capable Pāḷi Script Converter (17 scripts): `{site_url}/pali-script-converter`",
         "",
         f"## Multilingual Translation Deep-Linking Guide ({len(TRANSLATION_LANGUAGES)} Languages)",
@@ -731,8 +734,10 @@ def generate_schema_jsonld(site_url, books, catalog=None, bold_def_count=387006)
                 "logo": f"{site_url}/android-chrome-512x512.png",
                 "sameAs": [
                     "https://github.com/tipitakapali/tipitakapali.org",
-                    "https://apps.apple.com/vn/app/tipitaka-pali-cst/id6743404213",
                     "https://play.google.com/store/apps/details?id=org.tipitakapali.android",
+                    "https://apps.apple.com/app/id6743404213",
+                    "https://apps.microsoft.com/detail/9nl71sjp2xmh",
+                    "https://apps.apple.com/app/tipitaka-cst/id6835002483",
                 ],
             },
             {

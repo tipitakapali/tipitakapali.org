@@ -130,6 +130,10 @@ const nextConfig = {
               destination: '/pali-script-converter.html',
             },
             {
+              source: '/download',
+              destination: '/download.html',
+            },
+            {
               source: '/api/:path((?!markdown(?:/|$)).*)',
               destination: `${backendUrl}/api/:path`,
             },

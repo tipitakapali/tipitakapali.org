@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<script>
+(function () {
+  var DARK_THEMES = { dark: true, oled: true, dusk: true };
+  var LIGHT_THEMES = { classic: true, white: true, sepia: true };
+  function syncTheme() {
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (!meta) return;
+    try {
+      var raw = localStorage.getItem('tipitaka_advanced_settings_v7');
+      if (!raw) {
+        meta.content = 'light dark';
+        delete document.documentElement.dataset.theme;
+        return;
+      }
+      var parsed = JSON.parse(raw);
+      var theme = parsed && parsed.theme;
+      if (theme && DARK_THEMES[theme]) {
+        meta.content = 'dark';
+        document.documentElement.dataset.theme = theme;
+      } else if (theme && LIGHT_THEMES[theme]) {
+        meta.content = 'light';
+        document.documentElement.dataset.theme = theme;
+      } else {
+        meta.content = 'light dark';
+        delete document.documentElement.dataset.theme;
+      }
+    } catch (_) {
+      meta.content = 'light dark';
+    }
+  }
+  syncTheme();
+  window.addEventListener('storage', function (e) {
+    if (!e || e.key === 'tipitaka_advanced_settings_v7' || e.key === null) syncTheme();
+  });
+})();
+</script>
+<title>Download Tipiṭaka Pāḷi Offline Apps (Android, iPhone, Windows, macOS) | TipitakaPali.org</title>
+<meta name="description" content="Download official Tipiṭaka Pāḷi offline apps for Android, iPhone &amp; iPad, Windows, and macOS: 217 CST books, DPD dictionary, 23 translations &amp; 17 scripts." />
+<meta name="robots" content="index,follow" />
+<link rel="canonical" href="https://tipitakapali.org/download" />
+<link rel="icon" href="/favicon-32x32.png" sizes="32x32" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+<!-- Open Graph -->
+<meta property="og:title" content="Download Tipiṭaka Pāḷi Offline Apps (Android, iOS, Windows, macOS)" />
+<meta property="og:description" content="Complete 217-book Chaṭṭha Saṅgāyana Tipiṭaka, Digital Pāḷi Dictionary, 387K+ bold definitions, 23 translations &amp; 17 scripts — 100% offline, free, and ad-free." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://tipitakapali.org/download" />
+<meta property="og:site_name" content="TipitakaPali.org" />
+<meta property="og:image" content="https://tipitakapali.org/android-chrome-512x512.png" />
+
+<!-- Twitter / X -->
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Download Tipiṭaka Pāḷi Offline Apps | TipitakaPali.org" />
+<meta name="twitter:description" content="Official offline Tipiṭaka Pāḷi apps for Android, iPhone &amp; iPad, Windows, and macOS. Free for non-commercial Dhamma study." />
+<meta name="twitter:image" content="https://tipitakapali.org/android-chrome-512x512.png" />
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      "@id": "https://tipitakapali.org/download#page",
+      "name": "Download Tipiṭaka Pāḷi Offline Apps",
+      "description": "Download official Tipiṭaka Pāḷi offline apps for Android, iPhone & iPad, Windows, and macOS: 217 CST books, DPD dictionary, 23 translations & 17 scripts.",
+      "url": "https://tipitakapali.org/download",
+      "isPartOf": {
+        "@id": "https://tipitakapali.org/#website"
+      },
+      "publisher": {
+        "@id": "https://tipitakapali.org/#organization"
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Tipitaka Pali (Android)",
+      "operatingSystem": "Android",
+      "applicationCategory": "ReferenceApplication",
+      "isAccessibleForFree": true,
+      "installUrl": "https://play.google.com/store/apps/details?id=org.tipitakapali.android",
+      "downloadUrl": "https://play.google.com/store/apps/details?id=org.tipitakapali.android",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Tipitaka Pali (iOS & iPadOS)",
+      "operatingSystem": "iOS, iPadOS",
+      "applicationCategory": "ReferenceApplication",
+      "isAccessibleForFree": true,
+      "installUrl": "https://apps.apple.com/app/id6743404213",
+      "downloadUrl": "https://apps.apple.com/app/id6743404213",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Tipitaka Pali (Windows)",
+      "operatingSystem": "Windows 10, Windows 11",
+      "applicationCategory": "ReferenceApplication",
+      "isAccessibleForFree": true,
+      "installUrl": "https://apps.microsoft.com/detail/9nl71sjp2xmh",
+      "downloadUrl": "https://apps.microsoft.com/detail/9nl71sjp2xmh",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Tipitaka CST (macOS)",
+      "operatingSystem": "macOS",
+      "applicationCategory": "ReferenceApplication",
+      "isAccessibleForFree": true,
+      "installUrl": "https://apps.apple.com/app/tipitaka-cst/id6835002483",
+      "downloadUrl": "https://apps.apple.com/app/tipitaka-cst/id6835002483",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    }
+  ]
+}
+</script>
+
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f0eee5;
+    --card: #faf8f2;
+    --card-2: #f4f1e6;
+    --ink: #1e2022;
+    --muted: #4b5563;
+    --faint: #687280;
+    --accent: #8b2500;
+    --accent-hover: #701d00;
+    --accent-soft: rgba(139, 37, 0, 0.08);
+    --accent-border: rgba(139, 37, 0, 0.28);
+    --border: rgba(0, 0, 0, 0.11);
+    --shadow: 0 2px 10px rgba(0, 0, 0, 0.045);
+    --shadow-lg: 0 10px 26px rgba(30, 32, 34, 0.08);
+    --badge-bg: #ffffff;
+    --badge-border: rgba(0, 0, 0, 0.14);
+    --ok: #047857;
+    --ok-soft: rgba(4, 120, 87, 0.09);
+    --max: 980px;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+      --bg: #18191a;
+      --card: #242526;
+      --card-2: #2c2d2e;
+      --ink: #e4e6eb;
+      --muted: #b8bcc4;
+      --faint: #9ca3af;
+      --accent: #e07a3c;
+      --accent-hover: #f08e52;
+      --accent-soft: rgba(224, 122, 60, 0.14);
+      --accent-border: rgba(224, 122, 60, 0.36);
+      --border: rgba(255, 255, 255, 0.12);
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+      --shadow-lg: 0 12px 30px rgba(0, 0, 0, 0.45);
+      --badge-bg: #100f0d;
+      --badge-border: rgba(255, 255, 255, 0.18);
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.12);
+    }
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    --bg: #18191a;
+    --card: #242526;
+    --card-2: #2c2d2e;
+    --ink: #e4e6eb;
+    --muted: #b8bcc4;
+    --faint: #9ca3af;
+    --accent: #e07a3c;
+    --accent-hover: #f08e52;
+    --accent-soft: rgba(224, 122, 60, 0.14);
+    --accent-border: rgba(224, 122, 60, 0.36);
+    --border: rgba(255, 255, 255, 0.12);
+    --shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+    --shadow-lg: 0 12px 30px rgba(0, 0, 0, 0.45);
+    --badge-bg: #100f0d;
+    --badge-border: rgba(255, 255, 255, 0.18);
+    --ok: #34d399;
+    --ok-soft: rgba(52, 211, 153, 0.12);
+  }
+
+  :root[data-theme="white"] {
+    --bg: #f8f9fa;
+    --card: #ffffff;
+    --card-2: #f1f3f5;
+  }
+
+  :root[data-theme="sepia"] {
+    --bg: #f4ecd8;
+    --card: #fbf6e9;
+    --card-2: #efe4cc;
+    --accent: #7c3f14;
+  }
+
+  :root[data-theme="oled"] {
+    --bg: #000000;
+    --card: #121212;
+    --card-2: #1c1c1e;
+  }
+
+  :root[data-theme="dusk"] {
+    --bg: #222327;
+    --card: #2c2e33;
+    --card-2: #35373e;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 4rem;
+  }
+
+  .pali {
+    font-family: "Gentium Plus", Georgia, "Times New Roman", serif;
+  }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  :where(a:any-link, button):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .skip-link:focus-visible {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 100;
+    background: var(--card);
+    color: var(--ink);
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    border: 2px solid var(--accent);
+    font-weight: 700;
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* Hero */
+  header.hero {
+    background: linear-gradient(180deg, var(--card) 0%, var(--bg) 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 2.3rem 1.25rem 1.85rem;
+    text-align: center;
+  }
+
+  .hero-inner {
+    max-width: var(--max);
+    margin: 0 auto;
+  }
+
+  .hero img.logo {
+    width: 68px;
+    height: 68px;
+    border-radius: 16px;
+    background: #ffffff;
+    padding: 6px;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    margin-bottom: 0.7rem;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin-bottom: 0.75rem;
+  }
+
+  .hero h1 {
+    margin: 0;
+    font-size: clamp(1.6rem, 3.6vw, 2.25rem);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: var(--ink);
+  }
+
+  .hero p.sub {
+    max-width: 640px;
+    margin: 0.65rem auto 1.2rem;
+    color: var(--muted);
+    font-size: 1rem;
+  }
+
+  nav.top-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 40px;
+    padding: 0.55rem 1.05rem;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+    transition: transform 0.14s ease, border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .btn:hover {
+    text-decoration: none;
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+
+  .btn.primary {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: transparent;
+  }
+
+  .btn.primary:hover {
+    background: var(--accent-hover);
+  }
+
+  /* Recommended device banner */
+  .recommended-banner {
+    max-width: var(--max);
+    margin: 1.35rem auto 0;
+    padding: 0.95rem 1.15rem;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1.5px solid var(--accent-border);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    text-align: left;
+  }
+
+  .recommended-banner[hidden] {
+    display: none;
+  }
+
+  .recommended-copy {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-width: 240px;
+    flex: 1 1 auto;
+  }
+
+  .recommended-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .recommended-copy strong {
+    display: block;
+    font-size: 0.95rem;
+    color: var(--ink);
+  }
+
+  .recommended-copy span {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  /* Main layout */
+  main {
+    max-width: var(--max);
+    margin: 1.75rem auto 0;
+    padding: 0 1.25rem;
+    display: grid;
+    gap: 1.4rem;
+  }
+
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .section-head h2 {
+    margin: 0;
+    font-size: 1.22rem;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .section-note {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+
+  /* 4 Store Platform Grid */
+  .store-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.05rem;
+  }
+
+  @media (min-width: 680px) {
+    .store-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .platform-card {
+    position: relative;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 1.3rem 1.35rem;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+
+  .platform-card:hover {
+    border-color: var(--accent-border);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-1px);
+  }
+
+  .platform-card[data-recommended="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-border), var(--shadow-lg);
+  }
+
+  .platform-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .platform-id {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+
+  .platform-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .platform-card h3 {
+    margin: 0;
+    font-size: 1.12rem;
+    line-height: 1.25;
+    color: var(--ink);
+  }
+
+  .platform-subtitle {
+    margin: 0.15rem 0 0;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+
+  .rec-chip {
+    display: none;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: var(--ok-soft);
+    color: var(--ok);
+    border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
+    white-space: nowrap;
+  }
+
+  .platform-card[data-recommended="true"] .rec-chip {
+    display: inline-flex;
+  }
+
+  .platform-points {
+    margin: 0;
+    padding-left: 1.15rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .platform-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Badge Light/Dark switching (hiding inactive <img>, never <source>) */
+  .store-badge-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    background: var(--badge-bg);
+    border: 1px solid var(--badge-border);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .store-badge-link:hover {
+    text-decoration: none;
+    border-color: var(--accent);
+    transform: translateY(-1px) scale(1.015);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .store-badge-link img {
+    height: 44px;
+    width: auto;
+  }
+
+  .badge-light { display: block; }
+  .badge-dark { display: none; }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .badge-light { display: none; }
+    :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .badge-dark { display: block; }
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) .badge-light { display: none; }
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) .badge-dark { display: block; }
+
+  .store-meta {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--faint);
+  }
+
+  /* Content cards */
+  section.card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 1.35rem 1.45rem;
+    box-shadow: var(--shadow);
+  }
+
+  section.card h2 {
+    margin: 0 0 0.7rem;
+    font-size: 1.15rem;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  section.card p {
+    margin: 0.45rem 0;
+    color: var(--muted);
+    font-size: 0.94rem;
+  }
+
+  .grid2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0.9rem;
+    margin-top: 0.7rem;
+  }
+
+  .tile {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 0.95rem 1.05rem;
+  }
+
+  .tile h3 {
+    margin: 0 0 0.35rem;
+    font-size: 0.96rem;
+    color: var(--ink);
+  }
+
+  .tile p {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+
+  ol.steps {
+    margin: 0.5rem 0 0;
+    padding-left: 1.3rem;
+    display: grid;
+    gap: 0.55rem;
+    color: var(--muted);
+    font-size: 0.94rem;
+  }
+
+  ol.steps strong {
+    color: var(--ink);
+  }
+
+  .tip {
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    padding: 0.75rem 0.95rem;
+    border-radius: 0 10px 10px 0;
+    margin-top: 0.85rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .more-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 0.8rem;
+  }
+
+  /* Footer */
+  footer.blessing {
+    max-width: var(--max);
+    margin: 2rem auto 0;
+    padding: 1.4rem 1.25rem 0;
+    text-align: center;
+    border-top: 1px solid var(--border);
+  }
+
+  footer.blessing .verse {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  footer.blessing .trans {
+    color: var(--faint);
+    font-style: italic;
+    font-size: 0.86rem;
+    margin-top: 0.25rem;
+  }
+
+  footer.blessing .contact {
+    margin-top: 0.85rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .btn, .platform-card, .store-badge-link { transition: none; }
+    .btn:hover, .platform-card:hover, .store-badge-link:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+<a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+<header class="hero">
+  <div class="hero-inner">
+    <img class="logo" src="/tipitakapali_org_logo.svg" alt="TipiṭakaPali.org logo" width="68" height="68" />
+    <div>
+      <span class="eyebrow">100% Free &bull; Zero Ads &bull; Full Offline Study</span>
+    </div>
+    <h1 id="page-title" tabindex="-1">Download Tipiṭaka Pāḷi Offline Apps</h1>
+    <p class="sub">
+      Carry the complete 217-book <span lang="pi" class="pali">Chaṭṭha Saṅgāyana Tipiṭaka</span>, Digital Pāḷi Dictionary, 387K+ canonical bold definitions, and high-speed full-text search offline on Android, iPhone &amp; iPad, Windows, and macOS.
+    </p>
+    <nav class="top-nav" aria-label="Primary">
+      <a class="btn primary" href="/">Open Web Reader</a>
+      <a class="btn" href="/info">About &amp; User Guide</a>
+      <a class="btn" href="/pali-script-converter">Pāḷi Script Converter</a>
+    </nav>
+
+    <div id="recommended-banner" class="recommended-banner" hidden aria-live="polite">
+      <div class="recommended-copy">
+        <span class="recommended-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </span>
+        <div>
+          <strong id="recommended-heading">Recommended for your device</strong>
+          <span id="recommended-detail">Official store release ready for offline installation.</span>
+        </div>
+      </div>
+      <a id="recommended-cta" class="btn primary" href="#stores" target="_blank" rel="noopener noreferrer">Open Official Store</a>
+    </div>
+  </div>
+</header>
+
+<main id="main-content">
+  <section id="stores" aria-labelledby="stores-heading">
+    <div class="section-head">
+      <h2 id="stores-heading"><span class="dot" aria-hidden="true"></span>Official Store Downloads</h2>
+      <p class="section-note">Verified store builds &bull; No account or login required</p>
+    </div>
+
+    <div class="store-grid">
+      <!-- Android -->
+      <article class="platform-card" data-platform="android">
+        <div>
+          <div class="platform-top">
+            <div class="platform-id">
+              <span class="platform-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M17.523 15.341a1.003 1.003 0 0 1-1.002-1.003c0-.554.448-1.003 1.002-1.003.553 0 1.002.449 1.002 1.003a1.003 1.003 0 0 1-1.002 1.003m-11.046 0a1.003 1.003 0 0 1-1.002-1.003c0-.554.449-1.003 1.002-1.003.554 0 1.002.449 1.002 1.003a1.003 1.003 0 0 1-1.002 1.003m11.404-6.02 1.997-3.46a.416.416 0 0 0-.152-.567.416.416 0 0 0-.568.152L17.136 8.95a12.164 12.164 0 0 0-5.136-1.1c-1.857 0-3.611.4-5.136 1.1L4.842 5.446a.416.416 0 0 0-.568-.152.416.416 0 0 0-.152.567l1.997 3.46C2.688 11.185.343 14.658 0 18.761h24c-.343-4.103-2.688-7.576-6.119-9.44"/>
+                </svg>
+              </span>
+              <div>
+                <h3>Android</h3>
+                <p class="platform-subtitle">Phones, Tablets &amp; Chromebooks</p>
+              </div>
+            </div>
+            <span class="rec-chip">Recommended</span>
+          </div>
+          <ul class="platform-points">
+            <li>Full 217 CST books &amp; DPD dictionary ready offline after install</li>
+            <li>Edge-to-edge mobile reader with Read Aloud TTS &amp; 17 scripts</li>
+            <li>Download or update any of 23 translation DBs on demand</li>
+          </ul>
+        </div>
+        <div class="platform-actions">
+          <a
+            class="store-badge-link"
+            href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Get it on Google Play for Android"
+          >
+            <img class="badge-light" src="/Google_Play_Store_badge_EN_light.svg" alt="Get it on Google Play" width="148" height="44" />
+            <img class="badge-dark" src="/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" width="148" height="44" />
+          </a>
+          <span class="store-meta">Google Play</span>
+        </div>
+      </article>
+
+      <!-- iPhone & iPad -->
+      <article class="platform-card" data-platform="ios">
+        <div>
+          <div class="platform-top">
+            <div class="platform-id">
+              <span class="platform-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/>
+                </svg>
+              </span>
+              <div>
+                <h3>iPhone &amp; iPad</h3>
+                <p class="platform-subtitle">iOS &amp; iPadOS Universal App</p>
+              </div>
+            </div>
+            <span class="rec-chip">Recommended</span>
+          </div>
+          <ul class="platform-points">
+            <li>Multi-tab study with <span class="pali">Mūla / Aṭṭhakathā / Ṭīkā</span> parallel links</li>
+            <li>Instant tap-to-lookup DPD, 387K+ bold defs &amp; classical lexicons</li>
+            <li>Clean offline full-text FTS5 search without internet access</li>
+          </ul>
+        </div>
+        <div class="platform-actions">
+          <a
+            class="store-badge-link"
+            href="https://apps.apple.com/app/id6743404213"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Download on the App Store for iPhone and iPad"
+          >
+            <img class="badge-light" src="/download-on-the-app-store-light.svg" alt="Download on the App Store" width="132" height="44" />
+            <img class="badge-dark" src="/download-on-the-app-store.svg" alt="Download on the App Store" width="132" height="44" />
+          </a>
+          <span class="store-meta">App Store</span>
+        </div>
+      </article>
+
+      <!-- Windows -->
+      <article class="platform-card" data-platform="windows">
+        <div>
+          <div class="platform-top">
+            <div class="platform-id">
+              <span class="platform-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M2 2h9.3v9.3H2V2zm10.7 0H22v9.3h-9.3V2zM2 12.7h9.3V22H2v-9.3zm10.7 0H22V22h-9.3v-9.3z"/>
+                </svg>
+              </span>
+              <div>
+                <h3>Windows</h3>
+                <p class="platform-subtitle">Windows 10 &amp; 11 Desktop</p>
+              </div>
+            </div>
+            <span class="rec-chip">Recommended</span>
+          </div>
+          <ul class="platform-points">
+            <li>Synchronized multi-column desktop workspace (Columns | Tabs | Single)</li>
+            <li>Pinned Navigation Tree &amp; Dictionary panels for sustained research</li>
+            <li>Local SQLite FTS5 search across 520,000+ canonical paragraphs</li>
+          </ul>
+        </div>
+        <div class="platform-actions">
+          <a
+            class="store-badge-link"
+            href="https://apps.microsoft.com/detail/9nl71sjp2xmh"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Get it from Microsoft Store for Windows"
+          >
+            <img class="badge-light" src="/get-it-from-microsoft-light.svg" alt="Get it from Microsoft" width="163" height="44" />
+            <img class="badge-dark" src="/get-it-from-microsoft.svg" alt="Get it from Microsoft" width="163" height="44" />
+          </a>
+          <span class="store-meta">Microsoft Store</span>
+        </div>
+      </article>
+
+      <!-- macOS -->
+      <article class="platform-card" data-platform="macos">
+        <div>
+          <div class="platform-top">
+            <div class="platform-id">
+              <span class="platform-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2"/>
+                  <line x1="8" y1="21" x2="16" y2="21"/>
+                  <line x1="12" y1="17" x2="12" y2="21"/>
+                </svg>
+              </span>
+              <div>
+                <h3>macOS</h3>
+                <p class="platform-subtitle">Apple Silicon &amp; Intel Macs</p>
+              </div>
+            </div>
+            <span class="rec-chip">Recommended</span>
+          </div>
+          <ul class="platform-points">
+            <li>Native Mac App Store release (<span class="pali">Tipitaka CST</span>) built for Apple Silicon &amp; Intel</li>
+            <li>Side-by-side <span class="pali">Mūla, Aṭṭhakathā &amp; Ṭīkā</span> reading with Sync scroll</li>
+            <li>17 Pāḷi scripts, Velthuis input, DPD &amp; offline translation packs</li>
+          </ul>
+        </div>
+        <div class="platform-actions">
+          <a
+            class="store-badge-link"
+            href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Download on the Mac App Store for macOS"
+          >
+            <img class="badge-light" src="/download-on-the-mac-app-store-light.svg" alt="Download on the Mac App Store" width="172" height="44" />
+            <img class="badge-dark" src="/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" width="172" height="44" />
+          </a>
+          <span class="store-meta">Mac App Store</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="offline-heading">
+    <h2 id="offline-heading"><span class="dot" aria-hidden="true"></span>Built for Deep Offline Dhamma Study</h2>
+    <p>Every official app runs the complete <span lang="pi" class="pali">Tipiṭaka Pāḷi</span> corpus locally on your device — no servers required once installed, no subscriptions, and zero telemetry.</p>
+    <div class="grid2">
+      <div class="tile">
+        <h3>Ready on First Launch (Bundled Core)</h3>
+        <p>All 217 books of the <span lang="pi" class="pali">Chaṭṭha Saṅgāyana Tipiṭaka</span>, Digital Pāḷi Dictionary (DPD 90,000+ entries) + 5 classical lexicons + compound splitter, 387,006 pre-indexed bold definitions, Pāḷi FTS5 search, and all 17 Pāḷi scripts with embedded fonts.</p>
+      </div>
+      <div class="tile">
+        <h3>23 Modular Offline Translations</h3>
+        <p>Keep your install compact: download, update, or remove offline translation &amp; search packs anytime inside the <strong>Languages</strong> menu — English, Tiếng Việt, မြန်မာ, Myanmar Nissaya, සිංහල, 中文, ไทย, ខ្មែរ, ລາວ, தமிழ், हिन्दी, मराठी, Indonesia, Čeština, Deutsch, Español, Français, 日本語, Português, Русский, 한국어, नेपाली, and বাংলা.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="quickstart-heading">
+    <h2 id="quickstart-heading"><span class="dot" aria-hidden="true"></span>Getting Started Offline</h2>
+    <ol class="steps">
+      <li><strong>Install from your official store</strong> using the matching card above for Android, iPhone &amp; iPad, Windows, or macOS.</li>
+      <li><strong>Open any book right away:</strong> all 217 Pāḷi texts, full-text Pāḷi search, 17 scripts, and instant word-tap DPD &amp; bold definition lookups work offline immediately.</li>
+      <li><strong>Add translations when you want them:</strong> open the <strong>Languages</strong> menu inside the app to download any of the 23 modern translations for side-by-side reading and offline translation search.</li>
+    </ol>
+    <div class="tip">
+      <strong>Tip:</strong> All bookmarks, reading history, and study settings stay private on your own device and can be exported anytime.
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="more-heading">
+    <h2 id="more-heading"><span class="dot" aria-hidden="true"></span>Web Reader, Standalone Tools &amp; Open Source</h2>
+    <p>Prefer studying directly in your browser, converting scripts offline, or grabbing direct Linux / desktop packages from GitHub Releases?</p>
+    <div class="more-links">
+      <a class="btn" href="/">Use Web Reader</a>
+      <a class="btn" href="/pali-script-converter">Offline Script Converter</a>
+      <a class="btn" href="/info">Full User Guide</a>
+      <a class="btn" href="https://github.com/tipitakapali/tipitakapali.org/releases" target="_blank" rel="noopener noreferrer">GitHub Releases (Linux &amp; Source)</a>
+    </div>
+  </section>
+</main>
+
+<footer class="blessing">
+  <div lang="pi" class="verse pali">Ciraṃ tiṭṭhatu saddhammo, dhamme hontu sagāravā.</div>
+  <div class="trans">“May the True Dhamma endure long, and may all beings revere the Dhamma.”</div>
+  <div class="contact">
+    <a href="/">Reader</a> &middot;
+    <a href="/info">User Guide</a> &middot;
+    <a href="/pali-script-converter">Script Converter</a> &middot;
+    <a href="/terms_of_service.html">Terms</a> &middot;
+    <a href="/privacy_policy.html">Privacy</a> &middot;
+    <code>tipitakapali.org@gmail.com</code>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var PLATFORMS = {
+    android: {
+      label: 'Android (Google Play)',
+      detail: 'Recommended for your Android device — full offline Tipiṭaka, DPD dictionary & 17 scripts.',
+      cta: 'Get on Google Play',
+      url: 'https://play.google.com/store/apps/details?id=org.tipitakapali.android'
+    },
+    ios: {
+      label: 'iPhone & iPad (App Store)',
+      detail: 'Recommended for your iOS / iPadOS device — universal offline reader & commentaries.',
+      cta: 'Get on App Store',
+      url: 'https://apps.apple.com/app/id6743404213'
+    },
+    windows: {
+      label: 'Windows (Microsoft Store)',
+      detail: 'Recommended for your Windows PC — multi-column parallel study & local FTS5 search.',
+      cta: 'Get from Microsoft',
+      url: 'https://apps.microsoft.com/detail/9nl71sjp2xmh'
+    },
+    macos: {
+      label: 'macOS (Mac App Store)',
+      detail: 'Recommended for your Mac — native Apple Silicon & Intel desktop Tipiṭaka CST app.',
+      cta: 'Get on Mac App Store',
+      url: 'https://apps.apple.com/app/tipitaka-cst/id6835002483'
+    }
+  };
+
+  function detectPlatform() {
+    var ua = (navigator.userAgent || '').toLowerCase();
+    var uadPlatform = (navigator.userAgentData && navigator.userAgentData.platform || '').toLowerCase();
+    var plat = (navigator.platform || '').toLowerCase();
+    if (/android/.test(ua) || uadPlatform === 'android') return 'android';
+    if (/iphone|ipad|ipod/.test(ua) || (plat === 'macintel' && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/win/.test(uadPlatform) || /windows/.test(ua) || /win/.test(plat)) return 'windows';
+    if (/mac/.test(uadPlatform) || /macintosh|mac os x/.test(ua) || /mac/.test(plat)) return 'macos';
+    return null;
+  }
+
+  var detected = detectPlatform();
+  if (!detected || !PLATFORMS[detected]) return;
+
+  var card = document.querySelector('.platform-card[data-platform="' + detected + '"]');
+  if (card) card.setAttribute('data-recommended', 'true');
+
+  var info = PLATFORMS[detected];
+  var banner = document.getElementById('recommended-banner');
+  var heading = document.getElementById('recommended-heading');
+  var detail = document.getElementById('recommended-detail');
+  var cta = document.getElementById('recommended-cta');
+  if (banner && heading && detail && cta) {
+    heading.textContent = 'Recommended for your device: ' + info.label;
+    detail.textContent = info.detail;
+    cta.textContent = info.cta;
+    cta.href = info.url;
+    banner.hidden = false;
+  }
+})();
+</script>
+</body>
+</html>

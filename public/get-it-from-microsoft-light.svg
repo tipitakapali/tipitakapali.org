@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="40" viewBox="0 0 148 40" role="img" aria-labelledby="ms-badge-light-title">
+  <title id="ms-badge-light-title">Get it from Microsoft</title>
+  <rect x="0.5" y="0.5" width="147" height="39" rx="5.5" fill="#ffffff"/>
+  <g aria-hidden="true">
+    <rect x="11.5" y="9.7" width="9.5" height="9.5" fill="#f25022"/>
+    <rect x="22.6" y="9.7" width="9.5" height="9.5" fill="#7fba00"/>
+    <rect x="11.5" y="20.8" width="9.5" height="9.5" fill="#00a4ef"/>
+    <rect x="22.6" y="20.8" width="9.5" height="9.5" fill="#ffb900"/>
+  </g>
+  <g fill="#1f2328">
+    <text x="41.5" y="14.6" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" letter-spacing="0.015em">Get it from</text>
+    <text x="41" y="30.4" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.01em">Microsoft</text>
+  </g>
+</svg>

@@ -702,6 +702,34 @@ function createMarkdownEngine({
       };
     }
 
+    if (pathname === '/download' || pathname === '/download.html') {
+      const title = 'Download Tipiṭaka Pāḷi Offline Apps (Android, iPhone, Windows, macOS) | TipitakaPali.org';
+      const description =
+        'Download official Tipiṭaka Pāḷi offline apps for Android, iPhone & iPad, Windows, and macOS: 217 CST books, DPD dictionary, 23 translations & 17 scripts.';
+      const frontmatter = formatYamlFrontmatter({
+        title,
+        description,
+        url: `${SITE_URL}/download`,
+        image: `${SITE_URL}/android-chrome-512x512.png`,
+      });
+      const markdown = `${frontmatter}# ${title}
+
+${description}
+
+## Official Store Downloads
+- **Android (Google Play)**: [https://play.google.com/store/apps/details?id=org.tipitakapali.android](https://play.google.com/store/apps/details?id=org.tipitakapali.android)
+- **iPhone & iPad (App Store)**: [https://apps.apple.com/app/id6743404213](https://apps.apple.com/app/id6743404213)
+- **Windows (Microsoft Store)**: [https://apps.microsoft.com/detail/9nl71sjp2xmh](https://apps.microsoft.com/detail/9nl71sjp2xmh)
+- **macOS (Mac App Store — Tipitaka CST)**: [https://apps.apple.com/app/tipitaka-cst/id6835002483](https://apps.apple.com/app/tipitaka-cst/id6835002483)
+`;
+      return {
+        status: 200,
+        markdown,
+        tokens: estimateMarkdownTokens(markdown),
+        canonicalUrl: `${SITE_URL}/download`,
+      };
+    }
+
     if (pathname === '/privacy_policy' || pathname === '/privacy_policy.html' || pathname === '/privacy_policy.md') {
       const raw = readPublicFileCached('privacy_policy.md') || '# Privacy Policy\n';
       const frontmatter = formatYamlFrontmatter({

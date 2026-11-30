@@ -440,7 +440,7 @@ test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and 
 
   const mainXml = fs.readFileSync(path.join(publicDir, 'sitemap-main.xml'), 'utf8');
   const mainLocs = [...mainXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(mainLocs.length, 2917, `Expected 2,917 URLs in sitemap-main.xml (5 static + 217 books + 2,695 chapters), got ${mainLocs.length}`);
+  assert.equal(mainLocs.length, 2918, `Expected 2,918 URLs in sitemap-main.xml (6 static + 217 books + 2,695 chapters), got ${mainLocs.length}`);
   for (const u of mainLocs) {
     assert.ok(!u.includes('?l='), `Non-canonical ?l= URL leaked into sitemap: ${u}`);
   }
@@ -465,7 +465,7 @@ test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and 
   const out = execFileSync('python3', [path.join(rootDir, 'scripts', 'submit_indexnow.py'), '--only-books', '--dry-run'], {
     encoding: 'utf8',
   });
-  assert.match(out, /URLs to submit\s*:\s*8425/);
+  assert.match(out, /URLs to submit\s*:\s*8426/);
   assert.match(out, /Dry run validated successfully/);
 });
 

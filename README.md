@@ -2,45 +2,74 @@
 
 <div align="center" id="download-offline-tipitaka-pali-apps">
   <img src="docs/img/Tipitakapali.org-1024x448-compressed.png" alt="Tipitakapali.org" />
-<br /> <br />
-<a target="_blank" href="https://apps.apple.com/vn/app/tipitakacst/id6743404213"><img height="50" src="docs/img/Apple_logo_dark_grey.svg.png" alt="Download for macOS"></a>
-<span>&nbsp;&nbsp;&nbsp;</span>
-<a target="_blank" href="https://github.com/tipitakapali/tipitakapali.org/releases"><img height="50" src="docs/img/Tux.svg.png" alt="Download for Linux"></a>
-<span>&nbsp;&nbsp;&nbsp;</span>
-<a target="_blank" href="https://apps.microsoft.com/store/detail/9NL71SJP2XMH"><img height="50" src="docs/img/Windows_logo_-_2012.svg.png" alt="Download for Windows"></a>
-<br /> <br />
-<a target="_blank" href="https://apps.apple.com/vn/app/tipitakacst/id6743404213"><img height="40" src="docs/img/download-on-the-app-store.svg" alt="Download on the App Store"></a>
-<span>&nbsp;&nbsp;&nbsp;</span>
-<a target="_blank" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"><img height="40" src="docs/img/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play"></a>
-<span>&nbsp;&nbsp;&nbsp;</span>
-<a target="_blank" href="https://github.com/tipitakapali/tipitakapali.org/releases"><img height="40" src="docs/img/tipitakapali.org.apk.png" alt="Download APK"></a>
-<br/> <br/> 
-<a target="_blank" href="https://tipitakapali.org">Tipitakapali.org</a> offline software is available for all major platforms: Windows, macOS, Linux, Android, and iOS.
-
+  <br /><br />
+  <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="public/Google_Play_Store_badge_EN_light.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="public/Google_Play_Store_badge_EN.svg" />
+      <img height="42" src="public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play (Android)" />
+    </picture>
+  </a>
+  <span>&nbsp;&nbsp;</span>
+  <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="public/download-on-the-app-store-light.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="public/download-on-the-app-store.svg" />
+      <img height="42" src="public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" />
+    </picture>
+  </a>
+  <span>&nbsp;&nbsp;</span>
+  <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="public/get-it-from-microsoft-light.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="public/get-it-from-microsoft.svg" />
+      <img height="42" src="public/get-it-from-microsoft.svg" alt="Get it from Microsoft (Windows)" />
+    </picture>
+  </a>
+  <span>&nbsp;&nbsp;</span>
+  <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/tipitaka-cst/id6835002483">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="public/download-on-the-mac-app-store-light.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="public/download-on-the-mac-app-store.svg" />
+      <img height="42" src="public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store (macOS)" />
+    </picture>
+  </a>
+  <br /><br />
+  <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org/download"><strong>Official Download Page</strong></a>
+  &nbsp;&bull;&nbsp;
+  <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org"><strong>Web Reader</strong></a>
+  &nbsp;&bull;&nbsp;
+  <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org/info"><strong>About &amp; User Guide</strong></a>
+  &nbsp;&bull;&nbsp;
+  <a target="_blank" rel="noopener noreferrer" href="https://github.com/tipitakapali/tipitakapali.org/releases"><strong>Linux &amp; Direct Releases (GitHub)</strong></a>
+  <br /><br />
+  <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org">Tipitakapali.org</a> offline apps are officially published for <strong>Android</strong>, <strong>iPhone &amp; iPad</strong>, <strong>Windows</strong>, and <strong>macOS</strong> (plus Linux via GitHub Releases).
 </div>
 
 ## 👋 Welcome
 
 ### Read & learn Tipiṭaka Pāḷi
 
-[Tipitakapali.org](https://tipitakapali.org) and its [offline apps](#download-offline-tipitaka-pali-apps) aim to offer a simple and pleasant way to read and learn Tipiṭaka Pāḷi. They include helpful Pāḷi and Sanskrit dictionaries, as well as full-text search features.
+[Tipitakapali.org](https://tipitakapali.org) and its [official offline apps](https://tipitakapali.org/download) ([Android](https://play.google.com/store/apps/details?id=org.tipitakapali.android) • [iPhone & iPad](https://apps.apple.com/app/id6743404213) • [Windows](https://apps.microsoft.com/detail/9nl71sjp2xmh) • [macOS](https://apps.apple.com/app/tipitaka-cst/id6835002483)) offer a fast, clean, and scholarly environment for reading and studying the Tipiṭaka Pāḷi offline or in the browser.
 
 The Pāḷi Roman text on [Tipitakapali.org](https://tipitakapali.org) follows the latest Chaṭṭha Saṅgāyana Tipiṭaka (CST) - [Official VRI Edition](https://github.com/VipassanaTech/tipitaka-xml). The most recent update by VRI, including typo corrections and other improvements, was in **Aug 2024**. We strive to stay in sync with VRI updates, ensuring you always have access to the latest corrections.
 
-### ✅ Key Features  
+### ✅ Key Features
 
-✔ Integrated powerful Pāḷi and Sanskrit dictionaries for enhanced learning  
+✔ Complete **217-book** Chaṭṭha Saṅgāyana Tipiṭaka (**Mūla**, **Aṭṭhakathā**, **Ṭīkā**, **Añña**) with synchronized parallel column reading (`Columns | Tabs | Single`)
 
-✔ Access to the latest Chaṭṭha Saṅgāyana Tipiṭaka (CST) Pāḷi text  
+✔ Integrated Pāḷi & Sanskrit dictionaries (DPD 90k+ entries, **387,006** pre-indexed canonical bold definitions, PTS, Abhidhān, Sinhala, Compound Splitter)
 
-✔ Powerful full-text search for quick and easy navigation  
+✔ Modular **23 modern translations** & **17 Pāḷi scripts** (instant browser & offline script transliteration)
 
-✔ Simple, classical reading interface for distraction-free study  
+✔ Ultra-fast **FTS5** full-text search across **520,000+** paragraphs and all downloaded translations
 
-✔ AI Assistant for Pāḷi->English translations & Pāḷi grammar analysis (online web app only: requires internet connection)
+✔ **Ani (AI Nissaya)** study companion with Concept-Group search and verifiable canonical citations
 
-### 🌟 Attributions & more info
-Check [https://tipitakapali.org/info](https://tipitakapali.org/info)
+### 🌟 Downloads, Attributions & More Info
+
+- **Official Store Apps**: [https://tipitakapali.org/download](https://tipitakapali.org/download)
+- **Features, Shortcuts & Attributions**: [https://tipitakapali.org/info](https://tipitakapali.org/info)
 
 ---
 
@@ -118,6 +147,8 @@ web_app_next/
 │       └── fts_tipitaka.db              # Generated FTS5 search index
 │
 ├── public/                              # Static public web assets
+│   ├── download.html                    # Official store downloads landing page (/download)
+│   ├── info.html                        # About, features & full user guide (/info)
 │   ├── fonts/                           # Offline fonts (Gentium Plus, EB Garamond)
 │   ├── icons/                           # App icons, SVG assets, and favicon
 │   └── manifest.json                    # PWA Web App Manifest
@@ -138,17 +169,17 @@ Use this checklist whenever you update code, SEO routes, translations, or databa
 
 ### Scripts Quick Reference
 
-| Script | When to Run | What It Does |
-| :--- | :--- | :--- |
-| `python3 generate_seo_ai_metadata.py --public-only` | After changing books, chapters, translations, SEO routes, or AI API docs | Regenerates `public/sitemap.xml` (40 child sitemaps, 112,995 canonical URLs), `public/robots.txt`, `public/llms.txt`, `public/llms-full.txt`, and `public/site.jsonld`. |
-| `bash tipitakapali_org_app/scripts/sync_web_bundle.sh` | After changing web UI, CSS, JS, or `server_api/db/dpd_goldendict.js` | Rebuilds static export into `tipitakapali_org_app/assets/web.zip` and extracts all 5 DPD family tables into `tipitakapali_org_app/assets/dpd_family_data.json.gz`. |
-| `node --test __tests__/*.test.mjs` | Before every `git push` | Runs all web, Ani AI, SEO, sitemap, routing, and reader unit/regression tests. |
-| `(cd tipitakapali_org_app && flutter analyze && flutter test)` | Before every `git push` touching offline app / `web.zip` | Verifies Dart analysis and all Flutter offline server/UI tests. |
-| `npm run build` | Before VPS deploy (and after `sync_web_bundle.sh`) | Builds the Next.js SSR standalone production server (`.next/standalone`). |
-| `python3 export_static_cloudflare.py` | When deploying static files to Cloudflare Pages (`next_tipitakapali.org`) | Exports static site (`Option 1`), static translation JSONs (`Option 2`), or both (`Option 3`), and syncs `next_tipitakapali.org/`. |
-| `python3 scripts/submit_indexnow.py` | **After** the live site is deployed | Notifies Bing, Yandex, Seznam, Naver, and Yep via IndexNow for fast indexing. |
-| `bash tipitakapali_org_app/scripts/upload_db_releases.sh` | After rebuilding any `.db` file | Uploads updated SQLite zips to GitHub Releases (`db`) and updates `tipitakapali_org_app/assets/databases_manifest.json`. |
-| `dev_build_vri_db_2026/run.sh` | Only when rebuilding `tipitaka.db` / `fts_tipitaka.db` from VRI XML | Runs full VRI XML transliteration, DB build, FTS5 indexing, and verification. |
+| Script                                                         | When to Run                                                               | What It Does                                                                                                                                                            |
+| :------------------------------------------------------------- | :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `python3 generate_seo_ai_metadata.py --public-only`            | After changing books, chapters, translations, SEO routes, or AI API docs  | Regenerates `public/sitemap.xml` (40 child sitemaps, 112,996 canonical URLs), `public/robots.txt`, `public/llms.txt`, `public/llms-full.txt`, and `public/site.jsonld`. |
+| `bash tipitakapali_org_app/scripts/sync_web_bundle.sh`         | After changing web UI, CSS, JS, or `server_api/db/dpd_goldendict.js`      | Rebuilds static export into `tipitakapali_org_app/assets/web.zip` and extracts all 5 DPD family tables into `tipitakapali_org_app/assets/dpd_family_data.json.gz`.      |
+| `node --test __tests__/*.test.mjs`                             | Before every `git push`                                                   | Runs all web, Ani AI, SEO, sitemap, routing, and reader unit/regression tests.                                                                                          |
+| `(cd tipitakapali_org_app && flutter analyze && flutter test)` | Before every `git push` touching offline app / `web.zip`                  | Verifies Dart analysis and all Flutter offline server/UI tests.                                                                                                         |
+| `npm run build`                                                | Before VPS deploy (and after `sync_web_bundle.sh`)                        | Builds the Next.js SSR standalone production server (`.next/standalone`).                                                                                               |
+| `python3 export_static_cloudflare.py`                          | When deploying static files to Cloudflare Pages (`next_tipitakapali.org`) | Exports static site (`Option 1`), static translation JSONs (`Option 2`), or both (`Option 3`), and syncs `next_tipitakapali.org/`.                                      |
+| `python3 scripts/submit_indexnow.py`                           | **After** the live site is deployed                                       | Notifies Bing, Yandex, Seznam, Naver, and Yep via IndexNow for fast indexing.                                                                                           |
+| `bash tipitakapali_org_app/scripts/upload_db_releases.sh`      | After rebuilding any `.db` file                                           | Uploads updated SQLite zips to GitHub Releases (`db`) and updates `tipitakapali_org_app/assets/databases_manifest.json`.                                                |
+| `dev_build_vri_db_2026/run.sh`                                 | Only when rebuilding `tipitaka.db` / `fts_tipitaka.db` from VRI XML       | Runs full VRI XML transliteration, DB build, FTS5 indexing, and verification.                                                                                           |
 
 ---
 
@@ -203,12 +234,13 @@ npm run build
 ```
 
 **Cloudflare Dashboard Setup for VPS SSR & Markdown for Agents:**
+
 - Route `/book/*`, `/translation/*`, and `/sitemap*.xml` to your VPS Next.js SSR origin, with Cloudflare Cache Rules set to **Respect origin `Cache-Control`**.
 - Legacy `/book/{code}?l={lang}` and `/book/{code}{N}` links automatically `301` redirect in `proxy.js` to `/translation/{lang}/{code}` or `/book/{code}/{N+1}`.
 - **Markdown for Agents (`Accept: text/markdown`)**:
   - **VPS Next.js SSR**: `proxy.js` and `/api/markdown/[[...path]]` automatically negotiate `Accept: text/markdown`, returning structured Markdown with YAML frontmatter, JSON-LD, `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept`, `x-markdown-tokens`, and `Content-Signal: ai-train=yes, search=yes, ai-input=yes` while keeping HTML as the default for browsers.
   - **Cloudflare Free Plan (Zero Workers Quota — Dynamic `.md` URL Rewrite Rule)**:
-    Because Cloudflare Free Plan does not allow Origin Rules to override the DNS record (`api.tipitakapali.org` is Enterprise-only), `export_static_cloudflare.py` pre-generates static `.md` files in `next_tipitakapali.org/` for `/index.md`, `/info.md`, `/pali-script-converter.md`, and all **217 books** (`/book/{code}.md`) + **2,695 chapters** (`/book/{code}/{chapter}.md`).
+    Because Cloudflare Free Plan does not allow Origin Rules to override the DNS record (`api.tipitakapali.org` is Enterprise-only), `export_static_cloudflare.py` pre-generates static `.md` files in `next_tipitakapali.org/` for `/index.md`, `/info.md`, `/pali-script-converter.md`, `/download.md`, and all **217 books** (`/book/{code}.md`) + **2,695 chapters** (`/book/{code}/{chapter}.md`).
     In **Cloudflare Dashboard → zone `tipitakapali.org` → Rules → Overview → URL Rewrite Rules**:
     1. In **Rule 2** (`SPA shell: book chapter deep-links`), append `and not any(http.request.headers["accept"][*] contains "text/markdown")` so chapter deep-links like `/book/s0101m.mul/1` keep their path when an AI agent requests Markdown.
     2. In **Rule 5** (`Markdown for Agents (Accept: text/markdown)`, placed **Last**):
@@ -220,12 +252,12 @@ npm run build
          ```text
          regex_replace(http.request.uri.path, "^/$", "/index")
          ```
-         *(Wait — on Cloudflare Free Plan, `regex_replace` is Business+, so use `concat` instead!)*:
-         - If you want **every** `/book/{code}` and `/book/{code}/{chapter}` (plus `/info` and `/pali-script-converter`) to return its exact canonical `.md` file, and `/` to return `/llms.txt`, use **two** simple rules at the bottom:
+         _(Wait — on Cloudflare Free Plan, `regex_replace` is Business+, so use `concat` instead!)_:
+         - If you want **every** `/book/{code}` and `/book/{code}/{chapter}` (plus `/info`, `/pali-script-converter`, and `/download`) to return its exact canonical `.md` file, and `/` to return `/llms.txt`, use **two** simple rules at the bottom:
            - **Rule 5a — `Markdown for Agents: Books & Pages`** (Place before Rule 5b):
              - Expression:
                ```text
-               any(http.request.headers["accept"][*] contains "text/markdown") and (starts_with(http.request.uri.path, "/book/") or http.request.uri.path eq "/info" or http.request.uri.path eq "/pali-script-converter") and not ends_with(http.request.uri.path, ".md")
+               any(http.request.headers["accept"][*] contains "text/markdown") and (starts_with(http.request.uri.path, "/book/") or http.request.uri.path eq "/info" or http.request.uri.path eq "/pali-script-converter" or http.request.uri.path eq "/download") and not ends_with(http.request.uri.path, ".md")
                ```
              - Rewrite to (**Dynamic**):
                ```text
@@ -240,7 +272,7 @@ npm run build
                ```text
                /index.md
                ```
-             *(Because Rule 5a rewrites `/book/...` to `/book/...md`, matching `http.request.uri.path eq "/"` in Rule 5b guarantees Rule 5b ONLY triggers on the homepage `/` — or on SPA-fallback routes like `/translation/...` and `/book/si....` that Rules 1 and 3 rewrote to `/` — and NEVER overwrites `/book/s0101m.mul/1.md`!)*
+               _(Because Rule 5a rewrites `/book/...` to `/book/...md`, matching `http.request.uri.path eq "/"` in Rule 5b guarantees Rule 5b ONLY triggers on the homepage `/` — or on SPA-fallback routes like `/translation/...` and `/book/si....` that Rules 1 and 3 rewrote to `/` — and NEVER overwrites `/book/s0101m.mul/1.md`!)_
 - If migrating from static Cloudflare Pages, **disable** the legacy SPA-shell URL Rewrite Rules (Rules 1–3 below) for `/book/*` and `/chapter/*` so Cloudflare does not overwrite SSR HTML with `/`.
 
 ---
@@ -270,13 +302,13 @@ git push origin main
 Once the live site is updated and reachable at `https://tipitakapali.org`:
 
 ```bash
-# 1. Preview book-level URLs across all 17 scripts + 23 translations (8,425 URLs, 1 batch)
+# 1. Preview book-level URLs across all 17 scripts + 23 translations (8,426 URLs, 1 batch)
 python3 scripts/submit_indexnow.py --only-books --dry-run
 
 # 2. Verify live IndexNow key file and submit book-level URLs (fast, recommended for routine updates)
 python3 scripts/submit_indexnow.py --only-books --verify-live
 
-# 3. Full submission of all 112,995 canonical URLs (auto-chunked at 10,000/request)
+# 3. Full submission of all 112,996 canonical URLs (auto-chunked at 10,000/request)
 python3 scripts/submit_indexnow.py --verify-live
 
 # 4. Or submit specific updated URLs only
@@ -284,6 +316,7 @@ python3 scripts/submit_indexnow.py --urls https://tipitakapali.org/ https://tipi
 ```
 
 In **Google Search Console** and **Bing Webmaster Tools**, only submit the single Sitemap Index URL:
+
 - `https://tipitakapali.org/sitemap.xml` (automatically references all 40 child sitemaps: `sitemap-main.xml`, 16 `sitemap-{script}.xml`, and 23 `sitemap-lang-{lang}.xml`).
 
 ---
@@ -299,16 +332,20 @@ See [`tipitakapali_org_app/README.md`](tipitakapali_org_app/README.md) for platf
 ### 1. Local Development (Next.js + Fastify API)
 
 #### Terminal A: Start the API Backend
+
 ```bash
 cd server_api
 node server.js
 ```
-*(Runs on port `8400` by default, or port specified by `PORT` env)*
+
+_(Runs on port `8400` by default, or port specified by `PORT` env)_
 
 #### Terminal B: Start Next.js Frontend
+
 ```bash
 npm run dev
 ```
+
 Open **`http://localhost:3000`** in your browser.
 
 ---
@@ -332,23 +369,61 @@ python3 build_pipeline.py --db-only
 
 ---
 
-### 3. Legacy Static Cloudflare Pages URL Rewrite Rules (Only if NOT using VPS SSR)
+### 3. Static Cloudflare Pages URL Rewrite Rules (if NOT using VPS SSR)
 
 If serving solely from static Cloudflare Pages without VPS SSR, deep links such as `/book/s0101m.mul/1` (chapter), `/book/si.s0101m.mul` (script prefix), `/book/si.s0101m.mul/1` (both), and `/translation/vi/s0101m.mul` have **no pre-rendered static file** — only plain `/book/<code>` does (217 SEO pages). These rules serve the SPA shell (`/`) server-side while keeping the browser URL intact, so the client router opens the right book/chapter/script/translation.
 
 Why URL Rewrite rules and not `_redirects` or Functions:
+
 - Cloudflare rejects `/book/* /index.html 200` in `_redirects` as an infinite loop (rules get ignored), and `_redirects` rewrites would shadow the real SEO files anyway.
 - Functions are **not** generated by default because every `/book/*`, `/translation/*`, and `/chapter/*` hit costs 1 Workers invocation — search/AI crawlers alone can exhaust the 100k/day Free quota (Error 1027). The exporter keeps them only as a legacy opt-in backup (`--with-spa-fallback`).
+
+#### Redirect Rules
+
+**Setup:** Dashboard → zone `tipitakapali.org` → **Rules → Overview → Create rule → Redirect Rule**. For each rule: **If incoming requests match → Custom filter expression**
+
+```text
+Rule 1: Redirect https://www.tipitakapali.org/ to https://tipitakapali.org/
+
+Expression:
+
+(http.host eq "www.tipitakapali.org")
+
+
+Then...
+
+Type: Dynamic
+Expression: concat("https://tipitakapali.org", http.request.uri.path)
+
+Status code: 301 - Permanent Redirect
+
+Rule 2: Redirect https://tipitakapali.org/mula to https://tipitakapali.org/
+
+Expression:
+
+(http.request.uri.path wildcard r"/mula") or (http.request.uri.path wildcard r"/mula.html")
+
+Type: Static
+URL: https://tipitakapali.org
+
+Status code: 301 - Permanent Redirect
+
+
+```
+
+#### URL Rewrite Rules
 
 **Setup:** Dashboard → zone `tipitakapali.org` → **Rules → Overview → Create rule → URL Rewrite Rule**. For each rule: **If incoming requests match → Custom filter expression** (Expression Editor), Query → **Preserve**. Rules 1–3 use action **Rewrite to → Static `/`**; Rule 4 uses **Rewrite to → Dynamic** (value below):
 
 ```text
+
 Rule 1 — "SPA shell: chapter & translation paths"
-(starts_with(http.request.uri.path, "/chapter/") or
- starts_with(http.request.uri.path, "/translation/")) and
-not any(http.request.headers["accept"][*] contains "text/markdown")
+
+starts_with(http.request.uri.path, "/chapter/") or
+starts_with(http.request.uri.path, "/translation/")
 
 Rule 2 — "SPA shell: book chapter deep-links"
+
 starts_with(http.request.uri.path, "/book/") and
 (ends_with(http.request.uri.path, "0") or
  ends_with(http.request.uri.path, "1") or
@@ -364,6 +439,7 @@ not (http.request.uri.path contains "/__next") and
 not any(http.request.headers["accept"][*] contains "text/markdown")
 
 Rule 3 — "SPA shell: script-prefixed books"
+
 (starts_with(http.request.uri.path, "/book/si.") or
  starts_with(http.request.uri.path, "/book/hi.") or
  starts_with(http.request.uri.path, "/book/thai.") or
@@ -378,34 +454,38 @@ Rule 3 — "SPA shell: script-prefixed books"
  starts_with(http.request.uri.path, "/book/kann.") or
  starts_with(http.request.uri.path, "/book/mala.") or
  starts_with(http.request.uri.path, "/book/brah.") or
-  starts_with(http.request.uri.path, "/book/tibt.") or
-  starts_with(http.request.uri.path, "/book/cyrl.")) and
-not any(http.request.headers["accept"][*] contains "text/markdown")
+ starts_with(http.request.uri.path, "/book/tibt.") or
+ starts_with(http.request.uri.path, "/book/cyrl."))
 
 Rule 4 — "Translation JSON: strip .json suffix"
+
 starts_with(http.request.uri.path, "/api/book/") and
 ends_with(http.request.uri.path, ".json") and
 http.request.uri.path contains "/translation/"
+
 Rewrite to (Dynamic): substring(http.request.uri.path, 0, -5)
 
+
 Rule 5a — "Markdown for Agents: Books & Pages" [Place before Rule 5b]
-any(http.request.headers["accept"][*] contains "text/markdown") and
-(starts_with(http.request.uri.path, "/book/") or
- http.request.uri.path eq "/info" or
- http.request.uri.path eq "/pali-script-converter") and
-not ends_with(http.request.uri.path, ".md")
+
+any(http.request.headers["accept"][*] contains "text/markdown") and (starts_with(http.request.uri.path, "/book/") or http.request.uri.path eq "/info" or http.request.uri.path eq "/pali-script-converter") and not ends_with(http.request.uri.path, "/") and not ends_with(http.request.uri.path, ".md") and not ends_with(http.request.uri.path, ".txt")
+
 
 Rewrite to (Dynamic): concat(http.request.uri.path, ".md")
 
+
 Rule 5b — "Markdown for Agents: Homepage & Fallback" [Place at: LAST]
-any(http.request.headers["accept"][*] contains "text/markdown") and
-http.request.uri.path eq "/"
+
+
+any(http.request.headers["accept"][*] contains "text/markdown") and http.request.uri.path eq "/"
 
 Rewrite to (Static): /index.md
+
 ```
 
 Design notes (do not "simplify" without re-testing):
-- Rule 2 matches on *trailing digit* because the Free plan forbids the `matches` (wildcard) operator (Business+ only). Real files never end in a digit (codes end `.mul`/`.att`/`.tik`/`.nrf`, payloads end `.txt`), so there is no shadowing. The `not … "/__next"` guard protects RSC flight payloads.
+
+- Rule 2 matches on _trailing digit_ because the Free plan forbids the `matches` (wildcard) operator (Business+ only). Real files never end in a digit (codes end `.mul`/`.att`/`.tik`/`.nrf`, payloads end `.txt`), so there is no shadowing. The `not … "/__next"` guard protects RSC flight payloads.
 - Rule 3 checks include the `/book/` prefix so a real code can never false-match.
 - Plain `/book/<code>` matches **no** rule → pre-rendered SEO HTML serves directly. Verify via view-source (book title, not the generic shell).
 - Legacy `/chapter/{code}{N}` gets the shell + client-side open (no true 301 — Rules expressions can't do the `N+1` arithmetic; the backup Function does the 301 if rules are ever removed).
@@ -418,6 +498,7 @@ Design notes (do not "simplify" without re-testing):
 ## 🧭 Multi-Volume MAT Navigation System
 
 The application features a **Sub-Book Disambiguation Engine** for collections split into multiple volumes at the Mūla level (e.g., Aṅguttaranikāya 2-3-4, 5-6-7, 8-9-10-11, Pañcapakaraṇa, and Vinaya):
+
 - **Partitioned Paragraph Maps**: Paragraph numbers repeating across nipātas (such as paragraph 2) are mapped per sub-book (`an2`, `an3`, `an4`) rather than collapsed into a single flat dictionary.
 - **Bidirectional Offsets**: Jumping from Mūla to commentary uses chapter offsets (`attha_start_chapter`); jumping from commentary to Mūla automatically identifies the active volume and computes relative chapter indexes.
 - **DOM Scoping**: Reader queries are scoped by `[data-chapter="..."]`, preventing duplicate DOM ID collisions across chapter buffers.

@@ -239,6 +239,86 @@ ${scriptRows}
   return `${frontmatter}${body.trim()}\n${formatJsonLdBlock(jsonLd)}`;
 }
 
+function buildDownloadMarkdown() {
+  const title = 'Download Tipiṭaka Pāḷi Offline Apps (Android, iPhone, Windows, macOS) | TipitakaPali.org';
+  const description =
+    'Download official Tipiṭaka Pāḷi offline apps for Android, iPhone & iPad, Windows, and macOS: 217 CST books, DPD dictionary, 23 translations & 17 scripts.';
+  const url = `${SITE_URL}/download`;
+  const frontmatter = formatYamlFrontmatter({
+    title,
+    description,
+    url,
+    image: `${SITE_URL}/android-chrome-512x512.png`,
+  });
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: 'Download Tipiṭaka Pāḷi Offline Apps',
+        url,
+        description,
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'Tipitaka Pali (Android)',
+        operatingSystem: 'Android',
+        applicationCategory: 'ReferenceApplication',
+        isAccessibleForFree: true,
+        installUrl: 'https://play.google.com/store/apps/details?id=org.tipitakapali.android',
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'Tipitaka Pali (iOS & iPadOS)',
+        operatingSystem: 'iOS, iPadOS',
+        applicationCategory: 'ReferenceApplication',
+        isAccessibleForFree: true,
+        installUrl: 'https://apps.apple.com/app/id6743404213',
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'Tipitaka Pali (Windows)',
+        operatingSystem: 'Windows 10, Windows 11',
+        applicationCategory: 'ReferenceApplication',
+        isAccessibleForFree: true,
+        installUrl: 'https://apps.microsoft.com/detail/9nl71sjp2xmh',
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'Tipitaka CST (macOS)',
+        operatingSystem: 'macOS',
+        applicationCategory: 'ReferenceApplication',
+        isAccessibleForFree: true,
+        installUrl: 'https://apps.apple.com/app/tipitaka-cst/id6835002483',
+      },
+    ],
+  };
+
+  const body = `# ${title}
+
+${description}
+
+## Official Store Downloads
+- **Android (Google Play)**: [https://play.google.com/store/apps/details?id=org.tipitakapali.android](https://play.google.com/store/apps/details?id=org.tipitakapali.android)
+- **iPhone & iPad (App Store)**: [https://apps.apple.com/app/id6743404213](https://apps.apple.com/app/id6743404213)
+- **Windows (Microsoft Store)**: [https://apps.microsoft.com/detail/9nl71sjp2xmh](https://apps.microsoft.com/detail/9nl71sjp2xmh)
+- **macOS (Mac App Store — Tipitaka CST)**: [https://apps.apple.com/app/tipitaka-cst/id6835002483](https://apps.apple.com/app/tipitaka-cst/id6835002483)
+
+## Offline Capabilities
+- Complete 217-book Chaṭṭha Saṅgāyana Tipiṭaka (Mūla, Aṭṭhakathā, Ṭīkā & Añña) bundled locally.
+- Digital Pāḷi Dictionary (DPD 90,000+ entries), 387,006 pre-indexed bold definitions, and 5 classical lexicons.
+- Fast local SQLite FTS5 search across 520,000+ paragraphs and 17 Pāḷi scripts.
+- Modular offline downloads for 23 modern translations inside the app's Languages menu.
+
+## Additional Links
+- [Web Reader](${SITE_URL}/)
+- [About & User Guide](${SITE_URL}/info)
+- [Pāḷi Script Converter](${SITE_URL}/pali-script-converter)
+- [GitHub Releases (Linux & Direct Builds)](https://github.com/tipitakapali/tipitakapali.org/releases)
+`;
+  return `${frontmatter}${body.trim()}\n${formatJsonLdBlock(jsonLd)}`;
+}
+
 function buildStaticDocMarkdown(relMdFile, title, description, canonicalPath) {
   const frontmatter = formatYamlFrontmatter({
     title,
@@ -467,6 +547,16 @@ export async function renderMarkdownForPath(rawPathname = '/') {
       markdown,
       tokens: estimateMarkdownTokens(markdown),
       canonicalUrl: `${SITE_URL}/pali-script-converter`,
+    };
+  }
+
+  if (pathname === '/download' || pathname === '/download.html') {
+    const markdown = buildDownloadMarkdown();
+    return {
+      status: 200,
+      markdown,
+      tokens: estimateMarkdownTokens(markdown),
+      canonicalUrl: `${SITE_URL}/download`,
     };
   }
 
