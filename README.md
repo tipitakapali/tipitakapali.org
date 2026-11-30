@@ -27,7 +27,7 @@
     </picture>
   </a>
   <span>&nbsp;&nbsp;</span>
-  <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/tipitaka-cst/id6835002483">
+  <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="public/download-on-the-mac-app-store-light.svg" />
       <source media="(prefers-color-scheme: light)" srcset="public/download-on-the-mac-app-store.svg" />
@@ -50,7 +50,7 @@
 
 ### Read & learn Tipiṭaka Pāḷi
 
-[Tipitakapali.org](https://tipitakapali.org) and its [official offline apps](https://tipitakapali.org/download) ([Android](https://play.google.com/store/apps/details?id=org.tipitakapali.android) • [iPhone & iPad](https://apps.apple.com/app/id6743404213) • [Windows](https://apps.microsoft.com/detail/9nl71sjp2xmh) • [macOS](https://apps.apple.com/app/tipitaka-cst/id6835002483)) offer a fast, clean, and scholarly environment for reading and studying the Tipiṭaka Pāḷi offline or in the browser.
+[Tipitakapali.org](https://tipitakapali.org) and its [official offline apps](https://tipitakapali.org/download) ([Android](https://play.google.com/store/apps/details?id=org.tipitakapali.android) • [iPhone & iPad](https://apps.apple.com/app/id6743404213) • [Windows](https://apps.microsoft.com/detail/9nl71sjp2xmh) • [macOS](https://apps.apple.com/app/id6743404213?platform=mac)) offer a fast, clean, and scholarly environment for reading and studying the Tipiṭaka Pāḷi offline or in the browser.
 
 The Pāḷi Roman text on [Tipitakapali.org](https://tipitakapali.org) follows the latest Chaṭṭha Saṅgāyana Tipiṭaka (CST) - [Official VRI Edition](https://github.com/VipassanaTech/tipitaka-xml). The most recent update by VRI, including typo corrections and other improvements, was in **Aug 2024**. We strive to stay in sync with VRI updates, ensuring you always have access to the latest corrections.
 

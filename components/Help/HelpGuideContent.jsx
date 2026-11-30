@@ -216,7 +216,7 @@ export default function HelpGuideContent({ showTabBar = true }) {
                 </a>
               )}
               <a
-                href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+                href="https://apps.apple.com/app/id6743404213?platform=mac"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
@@ -952,7 +952,7 @@ export default function HelpGuideContent({ showTabBar = true }) {
                 </a>
               )}
               <a
-                href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+                href="https://apps.apple.com/app/id6743404213?platform=mac"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"

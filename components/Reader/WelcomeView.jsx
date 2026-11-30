@@ -268,7 +268,7 @@ export default function WelcomeView() {
 
               {/* macOS Mac App Store */}
               <a
-                href="https://apps.apple.com/app/tipitaka-cst/id6835002483"
+                href="https://apps.apple.com/app/id6743404213?platform=mac"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"

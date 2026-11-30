@@ -768,7 +768,6 @@ def generate_schema_jsonld(site_url, books, catalog=None, bold_def_count=387006)
                     "https://play.google.com/store/apps/details?id=org.tipitakapali.android",
                     "https://apps.apple.com/app/id6743404213",
                     "https://apps.microsoft.com/detail/9nl71sjp2xmh",
-                    "https://apps.apple.com/app/tipitaka-cst/id6835002483",
                 ],
             },
             {

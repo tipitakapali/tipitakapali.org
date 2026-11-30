@@ -14,7 +14,7 @@ const STORE_URLS = {
   android: 'https://play.google.com/store/apps/details?id=org.tipitakapali.android',
   ios: 'https://apps.apple.com/app/id6743404213',
   windows: 'https://apps.microsoft.com/detail/9nl71sjp2xmh',
-  macos: 'https://apps.apple.com/app/tipitaka-cst/id6835002483',
+  macos: 'https://apps.apple.com/app/id6743404213?platform=mac',
 };
 
 function compileModule(relPath, stubs = {}) {

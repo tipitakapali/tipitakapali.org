@@ -217,7 +217,7 @@ jobs:
     if: >-
       !cancelled() &&
       (needs.build_windows.result == 'success' || needs.build_linux.result == 'success') &&
-      (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release))
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -284,7 +284,7 @@ jobs:
               </picture>
             </a>
             <span>&nbsp;&nbsp;</span>
-            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/tipitaka-cst/id6835002483">
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
               <picture>
                 <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
                 <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" />
@@ -306,7 +306,7 @@ jobs:
           <details open>
           <summary><strong>What’s new in __TAG_NAME__:</strong></summary>
 
-          - 🍎 **Official Native macOS App Store Release:** [Tipitaka CST on the Mac App Store](https://apps.apple.com/app/tipitaka-cst/id6835002483) (Apple Silicon & Intel) is now live alongside Android, iOS/iPadOS, and Windows.
+          - 🍎 **Unified iOS, iPadOS & macOS App Store Release:** [Tipitaka Pali CST on the App Store](https://apps.apple.com/app/id6743404213) now delivers both iPhone/iPad and native macOS (Apple Silicon & Intel) under one unified listing.
           - 🌐 **New Downloads Hub:** Added [https://tipitakapali.org/download](https://tipitakapali.org/download) with automatic device detection and official store badges.
           - 🔤 **Enabled Languages Custom Order:** Moving **Pāḷi** below modern translations now renders sentence-by-sentence layers in your exact configured order.
           - 📖 **Sentence Mode Reliability:** Improved local/offline `As Sentence` chapter bundle loading and fallbacks.
@@ -359,14 +359,14 @@ jobs:
 
           #### macOS (Apple Silicon & Intel)
 
-          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/tipitaka-cst/id6835002483">
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
             <picture>
               <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
               <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" />
             </picture>
           </a>
 
-          - **Official Mac App Store (Recommended):** [Download Tipitaka CST on the Mac App Store](https://apps.apple.com/app/tipitaka-cst/id6835002483) (no separate `.dmg` installer needed).
+          - **Official Mac App Store (Recommended, Unified with iOS):** [Download Tipitaka Pali CST on the Mac App Store](https://apps.apple.com/app/id6743404213?platform=mac) (no separate `.dmg` installer needed).
 
           #### Linux (x64)
 
@@ -383,13 +383,17 @@ jobs:
           PY
 
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
             IS_DRAFT="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
             if [ "$IS_DRAFT" = "true" ]; then
+              gh release upload "$TAG_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
               gh release edit "$TAG_NAME" \
                 --repo "$GITHUB_REPOSITORY" \
                 --title "Tipitakapali.org $TAG_NAME" \
                 --notes-file release_notes.md
+            elif [[ "$GITHUB_REF" == refs/tags/v* ]] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              gh release upload "$TAG_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            else
+              echo "Release $TAG_NAME is already published. Bump version in tipitakapali_org_app/pubspec.yaml (or push a new v* tag / run workflow_dispatch) to create a new draft release."
             fi
           else
             gh release create "$TAG_NAME" release-assets/* \
