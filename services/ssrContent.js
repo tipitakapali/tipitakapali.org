@@ -4,9 +4,12 @@ import { TRANSLATION_LANGS, isValidTranslationLang } from './seoMetadata.js';
 
 const IS_STATIC_EXPORT =
   process.env.NEXT_EXPORT === 'true' || process.env.STATIC_EXPORT === 'true';
+const IS_OFFLINE_APP = process.env.NEXT_PUBLIC_OFFLINE_APP === 'true';
 
 const DEFAULT_MAX_PARAGRAPHS = 120;
 const DEFAULT_MAX_CHARS = 50000;
+const STATIC_EXPORT_MAX_PARAGRAPHS = 60;
+const STATIC_EXPORT_MAX_CHARS = 24000;
 const FETCH_TIMEOUT_MS = 2500;
 
 let _runtimeDepsPromise = null;
@@ -14,6 +17,7 @@ let _sqliteDriver = undefined; // { type: 'better-sqlite3' | 'node-sqlite', Ctor
 const _dbHandles = new Map(); // filename -> db handle | null
 const _availLangsCache = new Map(); // `${bookCode}|${chapterIndex ?? 'book'}` -> Set<string> | null
 const _transChapsCache = new Map(); // `${langCode}|${bookCode}` -> Set<number> | null
+const _transBooksCache = new Map(); // langCode -> Set<string> | null
 const _transV2Cache = new WeakMap();
 
 function isV2TransDb(db) {
@@ -254,11 +258,36 @@ async function readPaliChapterFromDb(bookCode, chapterIndex) {
 }
 
 /**
+ * Return the set of book codes that actually have translated paragraphs in
+ * `translation_{langCode}.db`, or `null` if local SQLite DB is absent or offline bundle.
+ */
+export async function getTranslatedBookCodes(langCode) {
+  if (IS_OFFLINE_APP || !isValidTranslationLang(langCode)) return null;
+  if (_transBooksCache.has(langCode)) {
+    return _transBooksCache.get(langCode);
+  }
+  const db = await openReadOnlyDb(`translation_${langCode}.db`);
+  if (!db) {
+    return null;
+  }
+  try {
+    const useV2 = isV2TransDb(db);
+    const tbl = useV2 ? 'chapter_trans_pack' : 'paragraph_translations';
+    const rows = db.prepare(`SELECT DISTINCT book_code FROM ${tbl} ORDER BY book_code ASC`).all();
+    const set = new Set(rows.map((r) => String(r.book_code)).filter(Boolean));
+    _transBooksCache.set(langCode, set);
+    return set;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * Return the set of 0-based chapter indices that have translated paragraphs in
  * `translation_{langCode}.db` for `bookCode`, or `null` if local SQLite DB is absent.
  */
 export async function getTranslatedChapterIndices(bookCode, langCode) {
-  if (IS_STATIC_EXPORT || !bookCode || !isValidTranslationLang(langCode)) return null;
+  if (IS_OFFLINE_APP || !bookCode || !isValidTranslationLang(langCode)) return null;
   const cacheKey = `${langCode}|${bookCode}`;
   if (_transChapsCache.has(cacheKey)) {
     return _transChapsCache.get(cacheKey);
@@ -289,10 +318,10 @@ export async function getTranslatedChapterIndices(bookCode, langCode) {
 /**
  * Return the Set of translation language codes that actually have translated paragraphs
  * for `(bookCode, chapterIndex)` (or any chapter in `bookCode` when `chapterIndex === null`).
- * Returns `null` when local SQLite DBs are unavailable or during static export.
+ * Returns `null` when local SQLite DBs are unavailable or during offline app bundle export.
  */
 export async function getAvailableTranslationLangs(bookCode, chapterIndex = null) {
-  if (IS_STATIC_EXPORT || !bookCode) return null;
+  if (IS_OFFLINE_APP || !bookCode) return null;
   const safeChap =
     chapterIndex !== null && chapterIndex !== undefined && Number.isInteger(chapterIndex) && chapterIndex >= 0
       ? chapterIndex
@@ -454,7 +483,15 @@ export async function getSsrChapterContent({
   maxParagraphs = DEFAULT_MAX_PARAGRAPHS,
   maxChars = DEFAULT_MAX_CHARS,
 } = {}) {
-  if (IS_STATIC_EXPORT || !bookCode) return null;
+  const isOfflineApp = IS_OFFLINE_APP || process.env.NEXT_PUBLIC_OFFLINE_APP === 'true';
+  if (isOfflineApp || !bookCode) return null;
+
+  const effectiveMaxParagraphs = IS_STATIC_EXPORT
+    ? Math.min(maxParagraphs, STATIC_EXPORT_MAX_PARAGRAPHS)
+    : maxParagraphs;
+  const effectiveMaxChars = IS_STATIC_EXPORT
+    ? Math.min(maxChars, STATIC_EXPORT_MAX_CHARS)
+    : maxChars;
 
   let safeChapIdx = Number.isInteger(chapterIndex) && chapterIndex >= 0 ? chapterIndex : 0;
 
@@ -470,7 +507,7 @@ export async function getSsrChapterContent({
 
   let paliRows = await readPaliChapterFromDb(bookCode, safeChapIdx);
   let source = paliRows ? 'sqlite' : 'none';
-  if (!paliRows) {
+  if (!paliRows && !IS_STATIC_EXPORT) {
     paliRows = await fetchPaliChapterFromApi(bookCode, safeChapIdx);
     if (paliRows) source = 'api';
   }
@@ -478,7 +515,7 @@ export async function getSsrChapterContent({
   let transMap = null;
   if (translationLang && isValidTranslationLang(translationLang)) {
     transMap = await readTranslationChapterFromDb(bookCode, safeChapIdx, translationLang);
-    if (transMap === null) {
+    if (transMap === null && !IS_STATIC_EXPORT) {
       transMap = await fetchTranslationChapterFromApi(bookCode, safeChapIdx, translationLang);
     }
   }
@@ -494,7 +531,7 @@ export async function getSsrChapterContent({
 
   if (paliRows && paliRows.length > 0) {
     for (const row of paliRows) {
-      if (combined.length >= maxParagraphs || charBudget >= maxChars) {
+      if (combined.length >= effectiveMaxParagraphs || charBudget >= effectiveMaxChars) {
         truncated = true;
         break;
       }
@@ -516,7 +553,7 @@ export async function getSsrChapterContent({
   } else if (transMap && transMap.size > 0) {
     const keys = Array.from(transMap.keys()).sort((a, b) => a - b);
     for (const pi of keys) {
-      if (combined.length >= maxParagraphs || charBudget >= maxChars) {
+      if (combined.length >= effectiveMaxParagraphs || charBudget >= effectiveMaxChars) {
         truncated = true;
         break;
       }

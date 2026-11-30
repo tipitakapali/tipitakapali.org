@@ -247,17 +247,30 @@ def _load_translation_coverage(db_dir: Path, lang_code: str):
     return coverage
 
 
-def generate_all_sitemaps(books, chapters, site_url, db_dir=None):
+def _mtime_iso(path_obj, fallback_iso: str) -> str:
+    """Return UTC ISO-8601 mtime of a source artifact/DB, or fallback_iso if missing."""
+    try:
+        if path_obj and Path(path_obj).exists():
+            ts = Path(path_obj).stat().st_mtime
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+    except OSError:
+        pass
+    return fallback_iso
+
+
+def generate_all_sitemaps(books, chapters, site_url, db_dir=None, static_only=False):
     """
-    Generate the complete VPS SSR XML Sitemap Index and all 40 child sitemaps:
-      - sitemap.xml               : XML Sitemap Index referencing all 40 child sitemaps
-      - sitemap-main.xml          : 5 static pages + 217 Roman books + 2,695 Roman chapters
+    Generate the XML Sitemap Index and child sitemaps:
+      - sitemap.xml               : XML Sitemap Index referencing child sitemaps
+      - sitemap-main.xml          : 6 site pages + /canon + 23 /canon/{lang} + 217 Roman books (+ 2,695 chapters when not static_only)
       - sitemap-{script}.xml      : 16 Pāḷi script sitemaps (/book/{script}.{code} + chapters)
       - sitemap-lang-{lang}.xml   : 23 translation sitemaps (/translation/{lang}/{code} + present chapters)
-    Each child sitemap contains <= 2,917 URLs (strictly within the 50,000-URL / 50 MB spec).
+    When static_only=True, only pre-rendered self-canonical URLs (247 URLs) are emitted.
     """
     site_url = site_url.rstrip('/')
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    pali_db = (Path(db_dir) / "tipitaka.db") if db_dir else None
+    pali_lastmod = _mtime_iso(pali_db, now_iso)
 
     chapters_by_book = {}
     for ch in chapters:
@@ -267,10 +280,16 @@ def generate_all_sitemaps(books, chapters, site_url, db_dir=None):
 
     sitemaps = {}
     child_order = []
+    child_lastmods = []
 
-    # 1. sitemap-main.xml (6 site pages + 217 Roman books + 2,695 Roman chapters)
+    # 1. sitemap-main.xml (6 site pages + /canon + 23 /canon/{lang} + 217 Roman books + 2,695 Roman chapters)
     main_entries = [
         (f"{site_url}/", "weekly", "1.0"),
+        (f"{site_url}/canon", "weekly", "0.95"),
+        *(
+            (f"{site_url}/canon/{t['code']}", "weekly", "0.9")
+            for t in TRANSLATION_LANGUAGES
+        ),
         (f"{site_url}/info", "monthly", "0.85"),
         (f"{site_url}/pali-script-converter", "monthly", "0.85"),
         (f"{site_url}/download", "monthly", "0.85"),
@@ -280,53 +299,61 @@ def generate_all_sitemaps(books, chapters, site_url, db_dir=None):
     for b in books:
         code = b['code']
         main_entries.append((f"{site_url}/book/{code}", "monthly", _book_priority(b)))
-        ch_prio = _chapter_priority(b)
-        for ch_idx in chapters_by_book.get(code, []):
-            main_entries.append((f"{site_url}/book/{code}/{ch_idx + 1}", "monthly", ch_prio))
-
-    sitemaps['sitemap-main.xml'] = _render_urlset_xml(main_entries, now_iso)
-    child_order.append('sitemap-main.xml')
-
-    # 2. sitemap-{script}.xml (16 non-Roman Pāḷi scripts: books + chapters)
-    for sc in PALI_SCRIPTS:
-        sc_code = sc['code']
-        sc_entries = []
-        for b in books:
-            code = b['code']
-            sc_entries.append((f"{site_url}/book/{sc_code}.{code}", "monthly", _book_priority(b)))
+        if not static_only:
             ch_prio = _chapter_priority(b)
             for ch_idx in chapters_by_book.get(code, []):
-                sc_entries.append((f"{site_url}/book/{sc_code}.{code}/{ch_idx + 1}", "monthly", ch_prio))
-        fname = f"sitemap-{sc_code}.xml"
-        sitemaps[fname] = _render_urlset_xml(sc_entries, now_iso)
-        child_order.append(fname)
+                main_entries.append((f"{site_url}/book/{code}/{ch_idx + 1}", "monthly", ch_prio))
 
-    # 3. sitemap-lang-{lang}.xml (23 modern translations: /translation/{lang}/{code} + chapters present in DB)
-    for t in TRANSLATION_LANGUAGES:
-        lang_code = t['code']
-        coverage = _load_translation_coverage(db_dir, lang_code)
-        lang_entries = []
-        for b in books:
-            code = b['code']
-            valid_chaps = chapters_by_book.get(code, [])
-            if coverage is not None:
-                if code not in coverage:
-                    continue
-                present_chaps = [ci for ci in valid_chaps if ci in coverage[code]]
-            else:
-                present_chaps = valid_chaps
+    sitemaps['sitemap-main.xml'] = _render_urlset_xml(main_entries, pali_lastmod)
+    child_order.append('sitemap-main.xml')
+    child_lastmods.append(pali_lastmod)
 
-            lang_entries.append((f"{site_url}/translation/{lang_code}/{code}", "monthly", _book_priority(b)))
-            ch_prio = _chapter_priority(b)
-            for ch_idx in present_chaps:
-                lang_entries.append((f"{site_url}/translation/{lang_code}/{code}/{ch_idx + 1}", "monthly", ch_prio))
+    if not static_only:
+        # 2. sitemap-{script}.xml (16 non-Roman Pāḷi scripts: books + chapters)
+        for sc in PALI_SCRIPTS:
+            sc_code = sc['code']
+            sc_entries = []
+            for b in books:
+                code = b['code']
+                sc_entries.append((f"{site_url}/book/{sc_code}.{code}", "monthly", _book_priority(b)))
+                ch_prio = _chapter_priority(b)
+                for ch_idx in chapters_by_book.get(code, []):
+                    sc_entries.append((f"{site_url}/book/{sc_code}.{code}/{ch_idx + 1}", "monthly", ch_prio))
+            fname = f"sitemap-{sc_code}.xml"
+            sitemaps[fname] = _render_urlset_xml(sc_entries, pali_lastmod)
+            child_order.append(fname)
+            child_lastmods.append(pali_lastmod)
 
-        fname = f"sitemap-lang-{lang_code}.xml"
-        sitemaps[fname] = _render_urlset_xml(lang_entries, now_iso)
-        child_order.append(fname)
+        # 3. sitemap-lang-{lang}.xml (23 modern translations: /translation/{lang}/{code} + chapters present in DB)
+        for t in TRANSLATION_LANGUAGES:
+            lang_code = t['code']
+            lang_db = (Path(db_dir) / f"translation_{lang_code}.db") if db_dir else None
+            lang_lastmod = _mtime_iso(lang_db, pali_lastmod)
+            coverage = _load_translation_coverage(db_dir, lang_code)
+            lang_entries = []
+            for b in books:
+                code = b['code']
+                valid_chaps = chapters_by_book.get(code, [])
+                if coverage is not None:
+                    if code not in coverage:
+                        continue
+                    present_chaps = [ci for ci in valid_chaps if ci in coverage[code]]
+                else:
+                    present_chaps = valid_chaps
+
+                lang_entries.append((f"{site_url}/translation/{lang_code}/{code}", "monthly", _book_priority(b)))
+                ch_prio = _chapter_priority(b)
+                for ch_idx in present_chaps:
+                    lang_entries.append((f"{site_url}/translation/{lang_code}/{code}/{ch_idx + 1}", "monthly", ch_prio))
+
+            fname = f"sitemap-lang-{lang_code}.xml"
+            sitemaps[fname] = _render_urlset_xml(lang_entries, lang_lastmod)
+            child_order.append(fname)
+            child_lastmods.append(lang_lastmod)
 
     # 4. Root XML Sitemap Index (sitemap.xml)
-    sitemaps['sitemap.xml'] = _render_sitemapindex_xml(child_order, site_url, now_iso)
+    index_lastmod = max(child_lastmods) if child_lastmods else now_iso
+    sitemaps['sitemap.xml'] = _render_sitemapindex_xml(child_order, site_url, index_lastmod)
     return sitemaps
 
 
@@ -387,6 +414,8 @@ Content-Signal: ai-train=yes, search=yes, ai-input=yes
 Allow: /
 Allow: /_next/
 Allow: /api/
+Allow: /canon
+Allow: /canon/
 Allow: /book/
 Allow: /translation/
 Disallow: /api/search*
@@ -426,6 +455,8 @@ Allow: /api/
 Allow: /api/ai/
 Allow: /api/dict/
 Allow: /api/links/
+Allow: /canon
+Allow: /canon/
 Allow: /book/
 Allow: /translation/
 Disallow: /api/search*
@@ -748,25 +779,7 @@ def generate_schema_jsonld(site_url, books, catalog=None, bold_def_count=387006)
                 "alternateName": ["Tipitaka Pali", "TipitakaPali.org", "CSCD Pali Canon", "VRI Tipitaka"],
                 "description": f"Complete {len(books)}-book Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon in 17 scripts with {len(TRANSLATION_LANGUAGES)} modern translations, Digital Pāḷi Dictionary (DPD), {bold_def_count:,} bold definitions, and high-speed full-text search.",
                 "inLanguage": lang_list,
-                "publisher": {"@id": f"{site_url}/#organization"},
-                "potentialAction": [
-                    {
-                        "@type": "SearchAction",
-                        "target": {
-                            "@type": "EntryPoint",
-                            "urlTemplate": f"{site_url}/?q={{search_term_string}}"
-                        },
-                        "query-input": "required name=search_term_string"
-                    },
-                    {
-                        "@type": "SearchAction",
-                        "target": {
-                            "@type": "EntryPoint",
-                            "urlTemplate": f"{api_url}/api/dict/lookup?w={{search_term_string}}&dict=dpd"
-                        },
-                        "query-input": "required name=search_term_string"
-                    }
-                ]
+                "publisher": {"@id": f"{site_url}/#organization"}
             },
             {
                 "@type": "DataCatalog",
@@ -795,6 +808,11 @@ def main():
         "--public-only",
         action="store_true",
         help="Write only to public/ (skip cloudflare_pages_dist and next_tipitakapali.org)"
+    )
+    parser.add_argument(
+        "--static-only",
+        action="store_true",
+        help="Emit only pre-rendered self-canonical URLs (247 URLs) in sitemap.xml + sitemap-main.xml for Cloudflare Pages static export"
     )
     args = parser.parse_args()
 
@@ -831,9 +849,18 @@ def main():
 
     print(f"[*] Loaded {len(books)} books, {len(chapters)} chapters, and {bold_def_count:,} bold definitions.")
 
-    # 1. Generate full multi-script & multi-translation XML Sitemap Index (40 child sitemaps)
-    print("[*] Generating XML Sitemap Index + 40 child sitemaps (17 Pāḷi scripts + 23 translations)...")
-    sitemaps = generate_all_sitemaps(books, chapters, site_url, db_dir=paths.get('db_dir'))
+    # 1. Generate XML Sitemap Index + child sitemaps (40 for VPS SSR, or sitemap-main.xml when --static-only)
+    if args.static_only:
+        print("[*] Generating static-only XML Sitemap Index (247 pre-rendered self-canonical URLs)...")
+    else:
+        print("[*] Generating XML Sitemap Index + 40 child sitemaps (17 Pāḷi scripts + 23 translations)...")
+    sitemaps = generate_all_sitemaps(
+        books,
+        chapters,
+        site_url,
+        db_dir=paths.get('db_dir'),
+        static_only=args.static_only,
+    )
 
     # 2. Generate robots.txt, llms.txt, llms-full.txt, site.jsonld
     print("[*] Generating robots.txt...")

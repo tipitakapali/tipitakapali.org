@@ -99,6 +99,15 @@ export default function SsrBookArticle({
           <li>
             <a href="/">Tipiṭaka Pāḷi</a>
           </li>
+          <li>
+            {langMeta ? (
+              <a href={`/canon/${langMeta.code}`}>
+                {langMeta.native} ({langMeta.name})
+              </a>
+            ) : (
+              <a href="/canon">Pāḷi Canon</a>
+            )}
+          </li>
           {seo.pitakaLabel && (
             <li>
               <span>{seo.pitakaLabel}</span>
@@ -132,6 +141,9 @@ export default function SsrBookArticle({
             ? `${seo.displayChapterTitle || `Chapter ${seo.chapterNum}`} — ${seo.displayTitle}`
             : seo.displayTitle}
         </h1>
+        {seo.commonName && seo.commonName.toLowerCase() !== seo.displayTitle.toLowerCase() && (
+          <p className="ssr-reader-common-name">{seo.commonName}</p>
+        )}
         <p className="ssr-reader-meta">
           <span>Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi (VRI / CSCD)</span>
           {seo.layerLabel && <span> · {seo.layerLabel}</span>}

@@ -364,8 +364,10 @@ test('Task 2: /llms.txt, /llms-full.txt, OpenAPI and well-known files document b
 
 test('Task 3: All 217 canonical books produce 100% unique titles (>=42 chars) & unique descriptions (110–160 chars)', () => {
   const transliterate = compileModule('services/transliterate.js');
+  const canonDirectory = compileModule('services/canonDirectory.js');
   const seoMod = compileModule('services/seoMetadata.js', {
     './transliterate.js': transliterate,
+    './canonDirectory.js': canonDirectory,
   });
 
   assert.ok(seoMod.DEFAULT_SEO_TITLE.length >= 45, `Default title too short: ${seoMod.DEFAULT_SEO_TITLE.length}`);
@@ -440,7 +442,9 @@ test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and 
 
   const mainXml = fs.readFileSync(path.join(publicDir, 'sitemap-main.xml'), 'utf8');
   const mainLocs = [...mainXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(mainLocs.length, 2918, `Expected 2,918 URLs in sitemap-main.xml (6 static + 217 books + 2,695 chapters), got ${mainLocs.length}`);
+  assert.equal(mainLocs.length, 2942, `Expected 2,942 URLs in sitemap-main.xml (6 static + /canon + 23 /canon/{lang} + 217 books + 2,695 chapters), got ${mainLocs.length}`);
+  assert.ok(mainLocs.includes('https://tipitakapali.org/canon'), 'sitemap-main.xml must include /canon');
+  assert.ok(mainLocs.includes('https://tipitakapali.org/canon/vi'), 'sitemap-main.xml must include /canon/vi');
   for (const u of mainLocs) {
     assert.ok(!u.includes('?l='), `Non-canonical ?l= URL leaked into sitemap: ${u}`);
   }
@@ -465,7 +469,7 @@ test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and 
   const out = execFileSync('python3', [path.join(rootDir, 'scripts', 'submit_indexnow.py'), '--only-books', '--dry-run'], {
     encoding: 'utf8',
   });
-  assert.match(out, /URLs to submit\s*:\s*8426/);
+  assert.match(out, /URLs to submit\s*:\s*8450/);
   assert.match(out, /Dry run validated successfully/);
 });
 

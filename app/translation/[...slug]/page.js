@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, cache } from 'react';
 import { notFound } from 'next/navigation';
 import { MainAppContent } from '../../page';
 import SsrBookArticle from '../../../components/SsrBookArticle';
@@ -22,6 +22,28 @@ export { TRANSLATION_LANGS, PALI_SCRIPT_LIST };
 const IS_STATIC_EXPORT =
   process.env.NEXT_EXPORT === 'true' || process.env.STATIC_EXPORT === 'true';
 
+const getCachedAvailLangs = cache(async (bookCode, chapterIndex) =>
+  getAvailableTranslationLangs(bookCode, chapterIndex)
+);
+
+const getCachedTranslatedChaps = cache(async (bookCode, langCode) =>
+  getTranslatedChapterIndices(bookCode, langCode)
+);
+
+const getCachedTransContent = cache(async (bookCode, chapterIndex, translationLang, isBookRoot) =>
+  getSsrChapterContent({ bookCode, chapterIndex, translationLang, isBookRoot })
+);
+
+function extractTransExcerpt(chapterContent) {
+  const paras = chapterContent?.paragraphs;
+  if (!Array.isArray(paras) || paras.length === 0) return null;
+  const body = paras.find((p) => !p.isHeading && (p.translation || p.pali));
+  const target = body || paras.find((p) => p.translation || p.pali);
+  if (!target) return null;
+  const text = target.translation || target.pali || '';
+  return text.trim() || null;
+}
+
 export async function generateStaticParams() {
   if (!IS_STATIC_EXPORT) {
     // In VPS SSR mode, render all 23 translations x 217 books x chapters dynamically on-demand
@@ -41,17 +63,22 @@ export async function generateMetadata({ params }) {
     notFound();
   }
 
-  const availableTranslationLangs = await getAvailableTranslationLangs(
-    parsed.bookCode,
-    parsed.chapterNum ? parsed.chapterIndex : null
-  );
+  const [availableTranslationLangs, chapterContent] = await Promise.all([
+    getCachedAvailLangs(parsed.bookCode, parsed.chapterNum ? parsed.chapterIndex : null),
+    parsed.chapterNum
+      ? getCachedTransContent(parsed.bookCode, parsed.chapterIndex, parsed.translationLang, false)
+      : Promise.resolve(null),
+  ]);
   const hasTranslation =
     availableTranslationLangs === null || availableTranslationLangs.has(parsed.translationLang);
+
+  const excerpt = parsed.chapterNum && hasTranslation ? extractTransExcerpt(chapterContent) : null;
 
   const seo = buildBookSeoMetadata(parsed.bookCode, parsed.entry, parsed.chaptersForBook, {
     translationLang: parsed.translationLang,
     chapterNum: parsed.chapterNum,
     availableTranslationLangs,
+    excerpt,
   });
 
   if (!hasTranslation) {
@@ -112,23 +139,26 @@ export default async function TranslationPage({ params }) {
   }
 
   const [availableTranslationLangs, availableChapterIndices, chapterContent] = await Promise.all([
-    getAvailableTranslationLangs(parsed.bookCode, parsed.chapterNum ? parsed.chapterIndex : null),
-    getTranslatedChapterIndices(parsed.bookCode, parsed.translationLang),
-    getSsrChapterContent({
-      bookCode: parsed.bookCode,
-      chapterIndex: parsed.chapterIndex,
-      translationLang: parsed.translationLang,
-      isBookRoot: !parsed.chapterNum,
-    }),
+    getCachedAvailLangs(parsed.bookCode, parsed.chapterNum ? parsed.chapterIndex : null),
+    getCachedTranslatedChaps(parsed.bookCode, parsed.translationLang),
+    getCachedTransContent(
+      parsed.bookCode,
+      parsed.chapterIndex,
+      parsed.translationLang,
+      !parsed.chapterNum
+    ),
   ]);
 
   const hasTranslation =
     availableTranslationLangs === null || availableTranslationLangs.has(parsed.translationLang);
 
+  const excerpt = parsed.chapterNum && hasTranslation ? extractTransExcerpt(chapterContent) : null;
+
   const seo = buildBookSeoMetadata(parsed.bookCode, parsed.entry, parsed.chaptersForBook, {
     translationLang: parsed.translationLang,
     chapterNum: parsed.chapterNum,
     availableTranslationLangs,
+    excerpt,
   });
 
   const effectiveCanonicalUrl = hasTranslation

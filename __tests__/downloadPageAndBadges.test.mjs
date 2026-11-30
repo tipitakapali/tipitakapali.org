@@ -134,8 +134,10 @@ test('/download routing in next.config.js, _redirects, and Cloudflare export scr
 
 test('Markdown for Agents renders /download and /download.html in both ssrMarkdown.js and markdownEngine.js', async () => {
   const transliterateMod = compileModule('services/transliterate.js', {});
+  const canonDirectoryMod = compileModule('services/canonDirectory.js', {});
   const seoMod = compileModule('services/seoMetadata.js', {
     './transliterate.js': transliterateMod,
+    './canonDirectory.js': canonDirectoryMod,
   });
   const ssrCatMod = compileModule('services/ssrCatalog.js', {
     './transliterate.js': transliterateMod,

@@ -1111,8 +1111,10 @@ test("Task 4: aiClientAgent handles Gemini 3.x thinking parts, 503 retry, 404 fa
 
 test("Markdown for Agents: prefersMarkdownAccept, renderMarkdownForPath, route handler headers (Content-Type: text/markdown & x-markdown-tokens), and proxy negotiation", async () => {
   const transliterateMod = compileModule("services/transliterate.js", {});
+  const canonDirectoryMod = compileModule("services/canonDirectory.js", {});
   const seoMod = compileModule("services/seoMetadata.js", {
     "./transliterate.js": transliterateMod,
+    "./canonDirectory.js": canonDirectoryMod,
   });
   const ssrCatMod = compileModule("services/ssrCatalog.js", {
     "./transliterate.js": transliterateMod,
@@ -1276,6 +1278,7 @@ test("Markdown for Agents: prefersMarkdownAccept, renderMarkdownForPath, route h
       "./transliterate.js": compileModule("services/transliterate.js", {}),
       "./seoMetadata.js": compileModule("services/seoMetadata.js", {
         "./transliterate.js": compileModule("services/transliterate.js", {}),
+        "./canonDirectory.js": compileModule("services/canonDirectory.js", {}),
       }),
     }),
     "./services/ssrMarkdown": ssrMd,

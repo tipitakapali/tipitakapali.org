@@ -1,8 +1,9 @@
 import { capitalizePali, convertPaliScript, SCRIPT_URL_PREFIXES } from './transliterate.js';
+import { getCommonBookName } from './canonDirectory.js';
 
 export const SITE_URL = 'https://tipitakapali.org';
 
-export const DEFAULT_SEO_TITLE = 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Pāḷi Canon & 23 Translations';
+export const DEFAULT_SEO_TITLE = 'Tipitaka Pali — Read Pali Canon Online with Translations';
 export const DEFAULT_SEO_DESCRIPTION =
   'Read the 217-book Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon in 17 scripts with 23 modern translations, DPD dictionary, 387K+ bold definitions, and fast search.';
 
@@ -274,6 +275,15 @@ function formatLangLabel(langMeta) {
   return `${langMeta.native} (${langMeta.name})`;
 }
 
+function foldForCompare(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
 /**
  * Build guaranteed-unique, SEO-optimal title (>= 42 chars) and meta description
  * (110–160 chars) for any combination of:
@@ -288,6 +298,7 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
   let translationLang = null;
   let chapterNum = null;
   let availableTranslationLangs = null;
+  let excerpt = null;
 
   if (typeof scriptOrOptions === 'string' && scriptOrOptions.trim()) {
     const sm = getPaliScriptMeta(scriptOrOptions);
@@ -321,12 +332,17 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
     ) {
       availableTranslationLangs = scriptOrOptions.availableTranslationLangs;
     }
+    if (typeof scriptOrOptions.excerpt === 'string' && scriptOrOptions.excerpt.trim()) {
+      excerpt = scriptOrOptions.excerpt.replace(/\s+/g, ' ').trim();
+    }
   }
 
   const scriptMeta = scriptPrefix ? getPaliScriptMeta(scriptPrefix) : (scriptId ? getPaliScriptMeta(scriptId) : null);
   const langMeta = translationLang ? getTranslationLangMeta(translationLang) : null;
 
   const { ownTitle, parentLabel, pitakaLabel, layerLabel } = extractBookOwnTitleAndContext(bookCode, entry);
+  const englishCommonName = getCommonBookName(bookCode, null);
+  const commonName = getCommonBookName(bookCode, langMeta?.code || null);
 
   const chapterList = Array.isArray(chaptersForBook) ? chaptersForBook : [];
   const chapCount = chapterList.length;
@@ -353,6 +369,15 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
     ? parentLabel
     : layerLabel;
 
+  const ownFolded = foldForCompare(ownTitle);
+  const contextFolded = foldForCompare(romanContextParen);
+  const commonFolded = foldForCompare(commonName);
+  const showCommonInTitle =
+    Boolean(commonName) &&
+    commonFolded.length > 0 &&
+    !ownFolded.includes(commonFolded) &&
+    !contextFolded.includes(commonFolded);
+
   let title = '';
 
   if (langMeta) {
@@ -360,9 +385,12 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
     if (chapterNum) {
       title = `Ch. ${chapterNum}: ${romanChapterTitle} — ${ownTitle} (${romanContextParen}) — ${langDisplay} | Tipiṭaka Pāḷi`;
     } else {
-      title = `${ownTitle} (${romanContextParen}) — ${langDisplay} | Tipiṭaka Pāḷi`;
+      const bookHead = showCommonInTitle
+        ? `${commonName} — ${ownTitle} (${romanContextParen})`
+        : `${ownTitle} (${romanContextParen})`;
+      title = `${bookHead} — ${langDisplay} | Tipiṭaka Pāḷi`;
       if (title.length < 42) {
-        title = `${ownTitle} (${romanContextParen}) — ${langDisplay} & Pāḷi Canon | Tipiṭaka Pāḷi`;
+        title = `${bookHead} — ${langDisplay} & Pāḷi Canon | Tipiṭaka Pāḷi`;
       }
     }
   } else if (scriptMeta) {
@@ -378,14 +406,16 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
     if (chapterNum) {
       title = `Ch. ${chapterNum}: ${romanChapterTitle} — ${ownTitle} (${romanContextParen}) | Tipiṭaka Pāḷi`;
     } else {
-      title = hasDistinctParent
-        ? `${displayTitle} (${displayParent}) | ${brandSuffix}`
-        : `${displayTitle} (${layerLabel}) | ${brandSuffix}`;
+      const base = hasDistinctParent
+        ? `${displayTitle} (${displayParent})`
+        : `${displayTitle} (${layerLabel})`;
+      title = showCommonInTitle
+        ? `${commonName} — ${base} | ${brandSuffix}`
+        : `${base} | ${brandSuffix}`;
       if (title.length < 42) {
-        const base = hasDistinctParent
-          ? `${displayTitle} (${displayParent})`
-          : `${displayTitle} (${layerLabel})`;
-        title = `${base} — Pāḷi Canon & Translations | ${brandSuffix}`;
+        title = showCommonInTitle
+          ? `${commonName} — ${base} — Pāḷi Canon & Translations | ${brandSuffix}`
+          : `${base} — Pāḷi Canon & Translations | ${brandSuffix}`;
       }
     }
   }
@@ -398,34 +428,53 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
   // Build guaranteed-unique description in [110, 160] chars
   let description = '';
   const chapWord = chapCount === 1 ? 'chapter' : 'chapters';
+  const cleanBookLabel = showCommonInTitle ? `${commonName} (${ownTitle})` : ownTitle;
 
   if (chapterNum) {
     const chTag = chapCount > 0 ? `Ch. ${chapterNum}/${chapCount}` : `Ch. ${chapterNum}`;
     if (langMeta) {
       const langShort = langMeta.code === 'en' ? 'English' : `${langMeta.native} (${langMeta.name})`;
-      const candidates = [
+      const candidates = [];
+      if (excerpt) {
+        candidates.push(
+          `${chTag} ${trimPiece(romanChapterTitle, 24)} (${trimPiece(ownTitle, 18)}) in ${langShort}: “${trimPiece(excerpt, 48)}”`
+        );
+      }
+      candidates.push(
         `Read ${chTag} (${romanChapterTitle}) of ${ownTitle} (${romanContextParen}) in ${langShort} alongside original Pāḷi & DPD dictionary.`,
         `Read ${chTag} (${trimPiece(romanChapterTitle, 30)}) of ${trimPiece(ownTitle, 28)} (${romanContextParen}) in ${langShort} with Pāḷi & DPD.`,
         `${chTag}: ${trimPiece(romanChapterTitle, 24)} — ${trimPiece(ownTitle, 24)} (${bookCode}) in ${langMeta.name} (${langMeta.native}) with Pāḷi & DPD dictionary.`,
-        `${chTag} (${bookCode}) ${trimPiece(romanChapterTitle, 22)} in ${langMeta.name} (${langMeta.native}) alongside Pāḷi Canon & DPD dictionary.`,
-      ];
+        `${chTag} (${bookCode}) ${trimPiece(romanChapterTitle, 22)} in ${langMeta.name} (${langMeta.native}) alongside Pāḷi Canon & DPD dictionary.`
+      );
       description = ensureDescriptionBounds(candidates);
     } else if (scriptMeta) {
       const scLabel = `${scriptMeta.shortName} Pāḷi`;
-      const candidates = [
+      const candidates = [];
+      if (excerpt) {
+        candidates.push(
+          `${chTag} ${trimPiece(displayChapterTitle, 22)} (${trimPiece(displayTitle, 18)}) in ${scLabel}: “${trimPiece(excerpt, 44)}”`
+        );
+      }
+      candidates.push(
         `Read ${chTag} (${displayChapterTitle}) of ${displayTitle} (${contextParen}) in ${scLabel} (${scriptMeta.native}) with translations & DPD.`,
         `Read ${chTag} (${trimPiece(displayChapterTitle, 28)}) of ${trimPiece(displayTitle, 26)} (${bookCode}) in ${scLabel} script with 23 translations & DPD.`,
         `${chTag} (${bookCode}) ${trimPiece(displayChapterTitle, 22)} — ${trimPiece(displayTitle, 22)} in ${scLabel} script with 23 translations & DPD dictionary.`,
-        `${chTag} (${bookCode}) in ${scriptMeta.shortName} Pāḷi script: ${trimPiece(romanChapterTitle, 26)} — ${trimPiece(ownTitle, 24)} with translations & DPD.`,
-      ];
+        `${chTag} (${bookCode}) in ${scriptMeta.shortName} Pāḷi script: ${trimPiece(romanChapterTitle, 26)} — ${trimPiece(ownTitle, 24)} with translations & DPD.`
+      );
       description = ensureDescriptionBounds(candidates);
     } else {
-      const candidates = [
+      const candidates = [];
+      if (excerpt) {
+        candidates.push(
+          `${chTag} ${trimPiece(romanChapterTitle, 26)} (${trimPiece(ownTitle, 20)}) in Pāḷi: “${trimPiece(excerpt, 50)}”`
+        );
+      }
+      candidates.push(
         `Read ${chTag} (${romanChapterTitle}) of ${ownTitle} (${romanContextParen}, ${layerLabel}) in original Pāḷi with 23 translations & DPD dictionary.`,
         `Read ${chTag} (${trimPiece(romanChapterTitle, 32)}) of ${trimPiece(ownTitle, 28)} (${romanContextParen}) in Pāḷi with 23 translations & DPD.`,
         `${chTag}: ${trimPiece(romanChapterTitle, 28)} — ${trimPiece(ownTitle, 26)} (${bookCode}) in original Pāḷi with 23 translations & DPD dictionary.`,
-        `${chTag} (${bookCode}) ${trimPiece(romanChapterTitle, 26)} of ${trimPiece(ownTitle, 24)} in Pāḷi (17 scripts) with 23 translations & DPD.`,
-      ];
+        `${chTag} (${bookCode}) ${trimPiece(romanChapterTitle, 26)} of ${trimPiece(ownTitle, 24)} in Pāḷi (17 scripts) with 23 translations & DPD.`
+      );
       description = ensureDescriptionBounds(candidates);
     }
   } else {
@@ -457,14 +506,14 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
       const candidates = [];
       if (chapCount > 1 && sampleChapters.length >= 1) {
         candidates.push(
-          `Read ${ownTitle} (${romanContextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}) in ${langShort} with Pāḷi & DPD.`
+          `Read ${cleanBookLabel} (${romanContextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}) in ${langShort} with Pāḷi & DPD.`
         );
       }
       candidates.push(
-        `Read ${ownTitle} (${romanContextPart}, ${chapCount} ${chapWord}) in ${langShort} alongside original Pāḷi, DPD dictionary & bold definitions.`
+        `Read ${cleanBookLabel} (${romanContextPart}, ${chapCount} ${chapWord}) in ${langShort} alongside original Pāḷi, DPD dictionary & bold definitions.`
       );
       candidates.push(
-        `Read ${trimPiece(ownTitle, 32)} (${romanContextPart}, ${bookCode}) in ${langShort} alongside original Pāḷi & DPD dictionary.`
+        `Read ${trimPiece(cleanBookLabel, 34)} (${romanContextPart}, ${bookCode}) in ${langShort} alongside original Pāḷi & DPD dictionary.`
       );
       candidates.push(
         `${trimPiece(ownTitle, 28)} (${bookCode}, ${chapCount} ${chapWord}) in ${langMeta.name} (${langMeta.native}) with original Pāḷi & DPD dictionary.`
@@ -483,30 +532,30 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
       const candidates = [];
       if (chapCount > 1 && sampleChapters.length >= 2) {
         candidates.push(
-          `Read ${displayTitle} (${contextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}, ${sampleChapters[1]}) in Pāḷi with 23 translations & DPD.`
+          `Read ${cleanBookLabel} (${contextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}, ${sampleChapters[1]}) in Pāḷi with 23 translations & DPD.`
         );
       }
       if (chapCount > 1 && sampleChapters.length >= 1) {
         candidates.push(
-          `Read ${displayTitle} (${contextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}) in Pāḷi (17 scripts) with 23 translations & DPD dictionary.`
+          `Read ${cleanBookLabel} (${contextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}) in Pāḷi (17 scripts) with 23 translations & DPD dictionary.`
         );
         candidates.push(
-          `Read ${displayTitle} (${contextPart}; ${chapCount} ${chapWord}, ${sampleChapters[0]}) in Pāḷi with 23 translations & DPD.`
+          `Read ${cleanBookLabel} (${contextPart}; ${chapCount} ${chapWord}, ${sampleChapters[0]}) in Pāḷi with 23 translations & DPD.`
         );
       }
       if (chapCount > 1) {
         candidates.push(
-          `Read ${displayTitle} (${contextPart}, ${chapCount} ${chapWord}) in Pāḷi (17 scripts) with 23 modern translations, DPD dictionary & bold definitions.`
+          `Read ${cleanBookLabel} (${contextPart}, ${chapCount} ${chapWord}) in Pāḷi (17 scripts) with 23 modern translations, DPD dictionary & bold definitions.`
         );
         candidates.push(
-          `Read ${displayTitle} (${contextPart}, ${chapCount} ${chapWord}) in Pāḷi with 23 modern translations & DPD dictionary.`
+          `Read ${cleanBookLabel} (${contextPart}, ${chapCount} ${chapWord}) in Pāḷi with 23 modern translations & DPD dictionary.`
         );
       } else {
         candidates.push(
-          `Read ${displayTitle} (${contextPart}, ${bookCode}) in Pāḷi (17 scripts) with 23 modern translations, DPD dictionary & bold definitions.`
+          `Read ${cleanBookLabel} (${contextPart}, ${bookCode}) in Pāḷi (17 scripts) with 23 modern translations, DPD dictionary & bold definitions.`
         );
         candidates.push(
-          `Read ${displayTitle} (${contextPart}, ${bookCode}) in Pāḷi with 23 modern translations & DPD dictionary.`
+          `Read ${cleanBookLabel} (${contextPart}, ${bookCode}) in Pāḷi with 23 modern translations & DPD dictionary.`
         );
       }
       description = ensureDescriptionBounds(candidates);
@@ -528,6 +577,8 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
   const keywords = Array.from(
     new Set(
       [
+        commonName,
+        englishCommonName,
         ownTitle,
         displayTitle,
         romanChapterTitle,
@@ -559,6 +610,8 @@ export function buildBookSeoMetadata(bookCode, entry, chaptersForBook = [], scri
     alternatesLanguages,
     inLanguage,
     ogLocale,
+    commonName,
+    englishCommonName,
     bookTitle: ownTitle,
     displayTitle,
     chapterNum,
@@ -717,16 +770,19 @@ export function buildPageJsonLd(bookCode, entry, chaptersForBook = [], seo = nul
     });
   };
 
+  if (seo.langMeta) {
+    pushBreadcrumb(`${seo.langMeta.native} (${seo.langMeta.name})`, `${SITE_URL}/canon/${seo.langMeta.code}`);
+  } else {
+    pushBreadcrumb('Pāḷi Canon', `${SITE_URL}/canon`);
+  }
   if (seo.pitakaLabel) {
-    pushBreadcrumb(seo.pitakaLabel, `${SITE_URL}/#pitaka-${toAnchorSlug(seo.pitakaLabel)}`);
+    pushBreadcrumb(seo.pitakaLabel, `${SITE_URL}/canon#pitaka-${toAnchorSlug(seo.pitakaLabel)}`);
   }
   if (seo.parentLabel && seo.parentLabel !== seo.pitakaLabel) {
-    pushBreadcrumb(seo.parentLabel, `${SITE_URL}/#collection-${toAnchorSlug(seo.parentLabel)}`);
+    pushBreadcrumb(seo.parentLabel, `${SITE_URL}/canon#collection-${toAnchorSlug(seo.parentLabel)}`);
   }
-  if (seo.langMeta) {
-    pushBreadcrumb(seo.langMeta.name, `${SITE_URL}/#lang-${seo.langMeta.code}`);
-  } else if (seo.scriptMeta) {
-    pushBreadcrumb(`${seo.scriptMeta.shortName} Script`, `${SITE_URL}/#script-${seo.scriptMeta.code}`);
+  if (seo.scriptMeta) {
+    pushBreadcrumb(`${seo.scriptMeta.shortName} Script`, `${SITE_URL}/canon#script-${seo.scriptMeta.code}`);
   }
   pushBreadcrumb(seo.displayTitle, bookCanonicalUrl);
   if (seo.chapterNum) {

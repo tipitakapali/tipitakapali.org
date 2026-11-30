@@ -44,8 +44,10 @@ for (const list of chapMap.values()) {
 }
 
 const transliterate = compileModule('services/transliterate.js');
+const canonDirectory = compileModule('services/canonDirectory.js');
 const seoMod = compileModule('services/seoMetadata.js', {
   './transliterate.js': transliterate,
+  './canonDirectory.js': canonDirectory,
 });
 
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

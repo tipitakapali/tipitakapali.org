@@ -127,24 +127,6 @@ const jsonLdWebsite = {
       description: DEFAULT_SEO_DESCRIPTION,
       inLanguage: ALL_SCHEMA_LANGUAGES,
       publisher: { '@id': 'https://tipitakapali.org/#organization' },
-      potentialAction: [
-        {
-          '@type': 'SearchAction',
-          target: {
-            '@type': 'EntryPoint',
-            urlTemplate: 'https://tipitakapali.org/?q={search_term_string}',
-          },
-          'query-input': 'required name=search_term_string',
-        },
-        {
-          '@type': 'SearchAction',
-          target: {
-            '@type': 'EntryPoint',
-            urlTemplate: 'https://api.tipitakapali.org/api/dict/lookup?w={search_term_string}&dict=dpd',
-          },
-          'query-input': 'required name=search_term_string',
-        },
-      ],
     },
     {
       '@type': 'Organization',

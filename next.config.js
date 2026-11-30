@@ -89,6 +89,14 @@ const nextConfig = {
               headers: edgeCacheHeaders,
             },
             {
+              source: '/canon',
+              headers: edgeCacheHeaders,
+            },
+            {
+              source: '/canon/:path*',
+              headers: edgeCacheHeaders,
+            },
+            {
               source: '/:file(llms\\.txt|llms-full\\.txt|auth\\.md|privacy_policy\\.md|terms_of_service\\.md)',
               headers: [
                 {

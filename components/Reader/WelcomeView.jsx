@@ -7,6 +7,8 @@ import { useDictionary } from '../../context/DictionaryContext';
 import { useThemeSettings } from '../../context/ThemeSettingsContext';
 import { convertPaliScript } from '../../services/transliterate';
 import { typeVelthuis } from '../../services/transliterate';
+import { POPULAR_BOOKS } from '../../services/canonDirectory';
+import { TRANSLATION_LANGS } from '../../services/seoMetadata';
 import { AVAILABLE_TRANSLATION_COUNT } from '../LanguageMenu';
 
 export default function WelcomeView() {
@@ -52,6 +54,7 @@ export default function WelcomeView() {
 
   return (
     <div className="welcome-view">
+      <div className="welcome-hero">
       <img
         src="/tipitakapali_org_logo.svg"
         alt="TipiṭakaPali.org"
@@ -317,6 +320,70 @@ export default function WelcomeView() {
           </a>
         </div>
       </div>
+      </div>
+
+      {/* Crawlable Canon Directory & Multilingual Entry Points (web-only, below the fold) */}
+      {!isOfflineApp && (
+        <section
+          className="welcome-canon-section w-full border-t border-[var(--border-color)]/60 text-left"
+          aria-labelledby="welcome-canon-heading"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+            <h2
+              id="welcome-canon-heading"
+              className="text-sm font-bold text-[var(--text-primary)]"
+            >
+              Browse the Chaṭṭha Saṅgāyana Tipiṭaka (217 Books)
+            </h2>
+            <a
+              href="/canon"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              Full 217-book Canon index →
+            </a>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)] mb-3.5">
+            Read the Theravāda Pāḷi Canon across the Vinaya, Sutta, and Abhidhamma Piṭakas—root texts
+            (Mūla), commentaries (Aṭṭhakathā), and sub-commentaries (Ṭīkā)—in 17 Pāḷi scripts with
+            23 modern translations and the Digital Pāḷi Dictionary (DPD).
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+            {POPULAR_BOOKS.map((book) => (
+              <a
+                key={book.code}
+                href={`/book/${book.code}`}
+                className="group flex items-baseline justify-between gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-xs transition hover:border-[var(--accent)] hover:shadow-sm"
+              >
+                <span className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] truncate">
+                  {book.commonName}
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)] shrink-0 truncate max-w-[46%]">
+                  {book.paliName}
+                </span>
+              </a>
+            ))}
+          </div>
+
+          <div className="pt-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+              Read in {TRANSLATION_LANGS.length} Modern Languages
+            </p>
+            <nav aria-label="Tipitaka languages" className="flex flex-wrap gap-1.5">
+              {TRANSLATION_LANGS.map((t) => (
+                <a
+                  key={t.code}
+                  href={`/canon/${t.code}`}
+                  hrefLang={t.hreflang}
+                  className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--bg-card)] px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  {t.native}
+                </a>
+              ))}
+            </nav>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

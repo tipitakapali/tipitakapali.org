@@ -13,6 +13,8 @@ Content-Signal: ai-train=yes, search=yes, ai-input=yes
 Allow: /
 Allow: /_next/
 Allow: /api/
+Allow: /canon
+Allow: /canon/
 Allow: /book/
 Allow: /translation/
 Disallow: /api/search*
@@ -52,6 +54,8 @@ Allow: /api/
 Allow: /api/ai/
 Allow: /api/dict/
 Allow: /api/links/
+Allow: /canon
+Allow: /canon/
 Allow: /book/
 Allow: /translation/
 Disallow: /api/search*
