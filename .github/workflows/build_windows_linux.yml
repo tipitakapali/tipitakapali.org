@@ -12,6 +12,16 @@ on:
           - both
           - windows
           - linux
+      create_draft_release:
+        description: 'Create/update Draft GitHub Release with store badges Markdown'
+        required: false
+        default: true
+        type: boolean
+      release_tag:
+        description: 'Release tag (e.g. v26.11.30; leave empty to use v<version> from pubspec.yaml)'
+        required: false
+        default: ''
+        type: string
   push:
     branches:
       - main
@@ -99,7 +109,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git jq unzip xz-utils zip zstd file binutils \
+            ca-certificates curl git jq unzip xz-utils zip zstd file binutils python3 \
             libglu1-mesa clang cmake ninja-build pkg-config \
             libgtk-3-dev libsqlite3-dev libepoxy-dev \
             libsecret-1-dev libwayland-dev \
@@ -119,6 +129,43 @@ jobs:
       - name: Install Dart dependencies
         working-directory: tipitakapali_org_app
         run: flutter pub get
+
+      - name: Patch flutter_inappwebview_linux for WPEWebKit >= 2.54
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+
+          pub_cache = os.environ.get('PUB_CACHE') or os.path.expanduser('~/.pub-cache')
+          pattern = os.path.join(
+              pub_cache,
+              'hosted',
+              'pub.dev',
+              'flutter_inappwebview_linux-*',
+              'linux',
+              'in_app_webview',
+              'in_app_webview_settings.cc',
+          )
+          matches = glob.glob(pattern)
+          if not matches:
+              print(f'No flutter_inappwebview_linux files matched {pattern}')
+          for path in matches:
+              with open(path, 'r', encoding='utf-8') as f:
+                  src = f.read()
+              if 'WPE_SETTING_DISABLE_ANIMATIONS' in src and '#ifndef WPE_SETTING_DISABLE_ANIMATIONS' not in src:
+                  needle = '#include <wpe/wpe-platform.h>'
+                  shim = (
+                      '#include <wpe/wpe-platform.h>\n'
+                      '#ifndef WPE_SETTING_DISABLE_ANIMATIONS\n'
+                      '#define WPE_SETTING_DISABLE_ANIMATIONS "/wpe-platform/disable-animations"\n'
+                      '#endif'
+                  )
+                  assert needle in src, f'Expected {needle} in {path}'
+                  src = src.replace(needle, shim, 1)
+                  with open(path, 'w', encoding='utf-8') as f:
+                      f.write(src)
+                  print(f'Patched {path}')
+          PY
 
       - name: Build Linux release
         working-directory: tipitakapali_org_app
@@ -163,31 +210,192 @@ jobs:
           if-no-files-found: error
 
   publish_tag_release:
-    name: Attach artifacts to tag release
+    name: Create/update draft GitHub release
     needs:
       - build_windows
       - build_linux
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() &&
+      (needs.build_windows.result == 'success' || needs.build_linux.result == 'success') &&
+      (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Upload assets to GitHub Release
+      - name: Create or update draft GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [[ "$GITHUB_REF_NAME" == v* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+          elif [ -n "${INPUT_RELEASE_TAG:-}" ]; then
+            RAW_TAG="${INPUT_RELEASE_TAG#v}"
+            TAG_NAME="v${RAW_TAG}"
+          else
+            RAW_VER="$(python3 - <<'PY'
+          import re
+          text = open('tipitakapali_org_app/pubspec.yaml', 'r', encoding='utf-8').read()
+          m = re.search(r'^version:\s*([0-9]+(?:\.[0-9]+)+)', text, re.MULTILINE)
+          assert m, 'Could not parse version from tipitakapali_org_app/pubspec.yaml'
+          print(m.group(1))
+          PY
+          )"
+            TAG_NAME="v${RAW_VER}"
+          fi
+          echo "Target release tag: $TAG_NAME"
+
+          cat <<'EOF' > release_notes.template.md
+          <div align="center">
+            <img width="1024" height="448" alt="Tipitakapali.org" src="https://github.com/user-attachments/assets/ae84e971-8d50-444e-8f83-2ef4acee2b1d" />
+            <br /><br />
+            <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN_light.svg" />
+                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" />
+                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play (Android)" />
+              </picture>
+            </a>
+            <span>&nbsp;&nbsp;</span>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store-light.svg" />
+                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" />
+                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" />
+              </picture>
+            </a>
+            <span>&nbsp;&nbsp;</span>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft-light.svg" />
+                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" />
+                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft (Windows)" />
+              </picture>
+            </a>
+            <span>&nbsp;&nbsp;</span>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/tipitaka-cst/id6835002483">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
+                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" />
+                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store (macOS)" />
+              </picture>
+            </a>
+            <br /><br />
+            <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org/download"><strong>Official Download Page (tipitakapali.org/download)</strong></a>
+            &nbsp;&bull;&nbsp;
+            <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org"><strong>Web Reader</strong></a>
+            &nbsp;&bull;&nbsp;
+            <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org/info"><strong>User Guide</strong></a>
+          </div>
+
+          <br />
+
+          **Tipitakapali.org** offline software (`__TAG_NAME__`) is officially published across all major platforms: **Android**, **iPhone & iPad**, **Windows**, **macOS**, and **Linux**.
+
+          <details open>
+          <summary><strong>What’s new in __TAG_NAME__:</strong></summary>
+
+          - 🍎 **Official Native macOS App Store Release:** [Tipitaka CST on the Mac App Store](https://apps.apple.com/app/tipitaka-cst/id6835002483) (Apple Silicon & Intel) is now live alongside Android, iOS/iPadOS, and Windows.
+          - 🌐 **New Downloads Hub:** Added [https://tipitakapali.org/download](https://tipitakapali.org/download) with automatic device detection and official store badges.
+          - 🔤 **Enabled Languages Custom Order:** Moving **Pāḷi** below modern translations now renders sentence-by-sentence layers in your exact configured order.
+          - 📖 **Sentence Mode Reliability:** Improved local/offline `As Sentence` chapter bundle loading and fallbacks.
+          - 📱 **Navigation & Mobile Scroll Stability:** Fixed top/bottom and tab bars staying visible when opening chapters from **Recent History**, and eliminated bar bounce/flicker during small touch scrolls on mobile.
+          </details>
+
+          ---
+
+          ### 1. Mobile Apps (Android, iPhone & iPad)
+
+          <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN_light.svg" />
+              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" />
+            </picture>
+          </a>
+          <span>&nbsp;&nbsp;</span>
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store-light.svg" />
+              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" />
+            </picture>
+          </a>
+          <span>&nbsp;&nbsp;</span>
+          <a target="_blank" rel="noopener noreferrer" href="https://github.com/tipitakapali/tipitakapali.org/releases/download/__TAG_NAME__/Tipitakapali.org___TAG_NAME__.apk">
+            <img height="44" src="https://github.com/user-attachments/assets/4898254e-6d65-49df-ac18-2e1cde96b029" alt="Download Direct Android APK" />
+          </a>
+
+          - **Android (Recommended):** [Google Play Store](https://play.google.com/store/apps/details?id=org.tipitakapali.android)
+          - **iPhone & iPad:** [Apple App Store](https://apps.apple.com/app/id6743404213)
+          - **Direct Android APK:** [`Tipitakapali.org___TAG_NAME__.apk`](https://github.com/tipitakapali/tipitakapali.org/releases/download/__TAG_NAME__/Tipitakapali.org___TAG_NAME__.apk)
+
+          > **APK Security Note:** For security reasons, avoid installing APKs from untrusted sources and verify the SHA-256 checksum on this release page for `Tipitakapali.org___TAG_NAME__.apk`. If possible, install via Google Play — the standalone APK signing key may differ from the Play Store build (uninstall the previous version first if you encounter an upgrade conflict).
+
+          ---
+
+          ### 2. Desktop Apps (Windows, macOS & Linux)
+
+          #### Windows (Windows 10 & 11)
+
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft-light.svg" />
+              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft" />
+            </picture>
+          </a>
+
+          - **Official Microsoft Store (Recommended):** [Download Tipitaka Pali CST on Microsoft Store](https://apps.microsoft.com/detail/9nl71sjp2xmh)
+          - Portable archive / Store MSIX (`tipitakapali-windows-x64.zip`, `tipitakapali_org.msix`) attached in **Assets** below.
+
+          #### macOS (Apple Silicon & Intel)
+
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/tipitaka-cst/id6835002483">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
+              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" />
+            </picture>
+          </a>
+
+          - **Official Mac App Store (Recommended):** [Download Tipitaka CST on the Mac App Store](https://apps.apple.com/app/tipitaka-cst/id6835002483) (no separate `.dmg` installer needed).
+
+          #### Linux (x64)
+
+          - Download `tipitakapali-linux-x64.tar.gz` from **Assets** below or build from [`tipitakapali_org_app/`](https://github.com/tipitakapali/tipitakapali.org/tree/main/tipitakapali_org_app).
+          EOF
+
+          TAG_NAME="$TAG_NAME" python3 - <<'PY'
+          import os
+          import textwrap
+
+          raw = open('release_notes.template.md', 'r', encoding='utf-8').read()
+          rendered = textwrap.dedent(raw).replace('__TAG_NAME__', os.environ['TAG_NAME']).lstrip()
+          open('release_notes.md', 'w', encoding='utf-8').write(rendered)
+          PY
+
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+            IS_DRAFT="$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release edit "$TAG_NAME" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "Tipitakapali.org $TAG_NAME" \
+                --notes-file release_notes.md
+            fi
           else
             gh release create "$TAG_NAME" release-assets/* \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Tipitaka Pali CST $TAG_NAME" \
-              --generate-notes
+              --target "$GITHUB_SHA" \
+              --draft \
+              --title "Tipitakapali.org $TAG_NAME" \
+              --notes-file release_notes.md
           fi

@@ -115,11 +115,20 @@ test('/download routing in next.config.js, _redirects, and Cloudflare export scr
   const nextConfig = fs.readFileSync(path.join(rootDir, 'next.config.js'), 'utf8');
   assert.match(nextConfig, /source:\s*['"]\/download['"]\s*,\s*\n\s*destination:\s*['"]\/download\.html['"]/);
 
+  // Cloudflare Pages natively serves <page>.html at /<page> and 308-redirects <page>.html -> /<page>.
+  // Having "/download /download.html 200" (or /info.html, /pali-script-converter.html) in _redirects causes ERR_TOO_MANY_REDIRECTS.
+  const html200Re = /^\/\S+\s+\/(?!index\.html\b)\S+\.html\s+200\b/m;
   const redirects = fs.readFileSync(path.join(rootDir, 'public', '_redirects'), 'utf8');
-  assert.match(redirects, /^\/download\s+\/download\.html\s+200$/m);
+  assert.doesNotMatch(redirects, html200Re, 'public/_redirects must not contain .html 200 rules that loop on Cloudflare Pages');
+
+  const staticRedirectsPath = path.join(rootDir, 'next_tipitakapali.org', '_redirects');
+  if (fs.existsSync(staticRedirectsPath)) {
+    const staticRedirects = fs.readFileSync(staticRedirectsPath, 'utf8');
+    assert.doesNotMatch(staticRedirects, html200Re, 'next_tipitakapali.org/_redirects must not contain .html 200 rules');
+  }
 
   const exporter = fs.readFileSync(path.join(rootDir, 'export_static_cloudflare.py'), 'utf8');
-  assert.match(exporter, /\/download\s+\/download\.html\s+200/);
+  assert.doesNotMatch(exporter, html200Re, 'export_static_cloudflare.py must not emit .html 200 rules in _redirects');
   assert.match(exporter, /\['\/download',\s*'download\.md'\]/);
 });
 

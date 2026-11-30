@@ -709,12 +709,12 @@ def generate_cloudflare_redirects(dist_dir: Path):
 /api/book/:code/paragraphs             /api/book/:code/paragraphs.json            200
 /api/book/:code/translation/:lang      /api/book/:code/translation/:lang.json     200
 /api/book/:code                        /api/book/:code.json                       200
-/info                                  /info.html                                 200
-/pali-script-converter                 /pali-script-converter.html                200
-/download                              /download.html                             200
 
-# 2. SPA Fallbacks are handled by scoped Functions (functions/book + functions/chapter)
-# 3. Legacy URLs - handled by 404.html (Lost in Samsara)
+# 2. Static HTML Pretty URLs (/info, /download, /pali-script-converter):
+#    Cloudflare Pages natively serves <page>.html at /<page> (200) and 308-redirects
+#    /<page>.html -> /<page>. NEVER add .html 200 rewrites here (they cause a 308 loop).
+# 3. SPA Fallbacks are handled by scoped Functions (functions/book + functions/chapter)
+# 4. Legacy URLs - handled by 404.html (Lost in Samsara)
 """
     with open(redirects_file, 'w', encoding='utf-8') as f:
         f.write(content)
@@ -1367,8 +1367,8 @@ def ensure_redirects_rule(dist_dir: Path):
         return True
 
     content = redirects_file.read_text(encoding='utf-8')
-    if '/api/book/:code' not in content:
-        # Full API rules missing; regenerate full file
+    if '/api/book/:code' not in content or re.search(r'^/\S+\s+/(?!index\.html\b)\S+\.html\s+200\b', content, re.MULTILINE):
+        # Full API rules missing or stale .html 200 rules present (which loop on Cloudflare Pages)
         generate_cloudflare_redirects(dist_dir)
         return True
 
