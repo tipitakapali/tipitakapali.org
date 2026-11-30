@@ -396,15 +396,23 @@
   }
 
   .recommended-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    background: var(--accent-soft);
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--accent) 16%, var(--card)));
     border: 1px solid var(--accent-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.05);
     color: var(--accent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .recommended-icon svg {
+    display: block;
+    width: 22px;
+    height: 22px;
     flex-shrink: 0;
   }
 
@@ -414,7 +422,7 @@
     color: var(--ink);
   }
 
-  .recommended-copy span {
+  .recommended-detail {
     display: block;
     font-size: 0.85rem;
     color: var(--muted);
@@ -752,16 +760,16 @@
 
     <div id="recommended-banner" class="recommended-banner" hidden aria-live="polite">
       <div class="recommended-copy">
-        <span class="recommended-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div id="recommended-icon" class="recommended-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
-        </span>
+        </div>
         <div>
           <strong id="recommended-heading">Recommended for your device</strong>
-          <span id="recommended-detail">Official store release ready for offline installation.</span>
+          <span id="recommended-detail" class="recommended-detail">Official store release ready for offline installation.</span>
         </div>
       </div>
       <a id="recommended-cta" class="btn primary" href="#stores" target="_blank" rel="noopener noreferrer">Open Official Store</a>
@@ -1030,6 +1038,12 @@
 
   var card = document.querySelector('.platform-card[data-platform="' + detected + '"]');
   if (card) card.setAttribute('data-recommended', 'true');
+
+  var iconSlot = document.getElementById('recommended-icon');
+  var platformSvg = card && card.querySelector('.platform-icon svg');
+  if (iconSlot && platformSvg) {
+    iconSlot.replaceChildren(platformSvg.cloneNode(true));
+  }
 
   var info = PLATFORMS[detected];
   var banner = document.getElementById('recommended-banner');
