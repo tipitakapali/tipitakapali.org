@@ -33,7 +33,7 @@ Version format in `pubspec.yaml` is `YY.M.D+build` (currently `26.11.14+77`). Ke
 | --- | --- | --- |
 | **Android** | Google Play / APK | `org.tipitakapali.android` (`android/app/build.gradle.kts`) |
 | **iOS** | App Store / TestFlight | `org.tipitakapali.ios.gmlpub` (`ios/Runner.xcodeproj/project.pbxproj`) |
-| **macOS** | Mac App Store | `org.tipitakapali.mac.gmlpub` (`macos/Runner/Configs/AppInfo.xcconfig`) |
+| **macOS** | Mac App Store (unified with iOS) | `org.tipitakapali.ios.gmlpub` (`macos/Runner/Configs/AppInfo.xcconfig`) |
 | **Windows** | Microsoft Store (MSIX) | `TipitakaPali.TipitakaPaliCST` (`pubspec.yaml` `msix_config`) |
 | **Linux** | GTK Desktop | `org.tipitakapali.linux` (`linux/CMakeLists.txt`, `install/linux/tipitakapali.desktop`) |
 
@@ -164,7 +164,7 @@ flutter build ipa --release
 
 ### 3. macOS (Mac App Store)
 
-Requires macOS with Xcode and Mac App Store distribution certificates for `org.tipitakapali.mac.gmlpub` (App Sandbox and network entitlements are configured in `macos/Runner/Release.entitlements`):
+Requires macOS with Xcode and Mac App Store distribution certificates for `org.tipitakapali.ios.gmlpub` (unified with iOS under App Store ID `6743404213`; App Sandbox and network entitlements are configured in `macos/Runner/Release.entitlements`):
 
 ```bash
 cd macos && pod install && cd ..
