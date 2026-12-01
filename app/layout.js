@@ -62,8 +62,8 @@ export const metadata = {
     description: DEFAULT_SEO_DESCRIPTION,
     url: 'https://tipitakapali.org/',
     siteName: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi',
-    locale: 'pi_IN',
-    alternateLocales: ['en_US', 'vi_VN', 'my_MM', 'th_TH', 'si_LK', 'de_DE', 'ja_JP', 'hi_IN', 'zh_CN', 'pt_PT'],
+    locale: 'en_US',
+    alternateLocales: ['pi_IN', 'vi_VN', 'my_MM', 'th_TH', 'si_LK', 'de_DE', 'ja_JP', 'hi_IN', 'zh_CN', 'pt_PT'],
     type: 'website',
     images: [
       {

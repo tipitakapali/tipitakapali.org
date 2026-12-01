@@ -14,6 +14,7 @@ import { parseTranslationRouteParams } from '../../../services/ssrCatalog';
 import {
   getAvailableTranslationLangs,
   getTranslatedChapterIndices,
+  getTranslatedBookCodes,
   getSsrChapterContent,
 } from '../../../services/ssrContent';
 
@@ -138,9 +139,10 @@ export default async function TranslationPage({ params }) {
     notFound();
   }
 
-  const [availableTranslationLangs, availableChapterIndices, chapterContent] = await Promise.all([
+  const [availableTranslationLangs, availableChapterIndices, translatedBookCodes, chapterContent] = await Promise.all([
     getCachedAvailLangs(parsed.bookCode, parsed.chapterNum ? parsed.chapterIndex : null),
     getCachedTranslatedChaps(parsed.bookCode, parsed.translationLang),
+    getTranslatedBookCodes(parsed.translationLang),
     getCachedTransContent(
       parsed.bookCode,
       parsed.chapterIndex,
@@ -181,6 +183,7 @@ export default async function TranslationPage({ params }) {
       chapterContent={chapterContent}
       availableTranslationLangs={availableTranslationLangs}
       availableChapterIndices={availableChapterIndices}
+      translatedBookCodes={translatedBookCodes}
     />
   );
 

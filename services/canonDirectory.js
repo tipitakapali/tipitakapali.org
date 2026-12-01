@@ -444,7 +444,7 @@ export const CANON_FAQS = [
  */
 export const LOCALIZED_CANON_HUBS = {
   en: {
-    title: 'Tipiṭaka Pāḷi Canon in English — Complete 217 Books & Dictionary | Tipiṭaka Pāḷi',
+    title: 'Tipitaka Pali Canon in English — All 217 Books | Tipitaka Pali',
     h1: 'Tipiṭaka Pāḷi Canon — English Translations & Original Pāḷi',
     description: 'Read the complete 217-book Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon in English alongside Pāḷi (17 scripts), DPD dictionary & bold definitions.',
     intro: 'Explore the complete Theravāda Pāḷi Canon in English sentence-by-sentence alignment with original Chaṭṭha Saṅgāyana Pāḷi, Aṭṭhakathā commentaries, and Ṭīkā sub-commentaries.',
@@ -453,7 +453,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Open Interactive Reader',
   },
   vi: {
-    title: 'Tam Tạng Pāḷi (Tipiṭaka) Tiếng Việt — Trọn Bộ 217 Quyển & Chú Giải | Tipiṭaka Pāḷi',
+    title: 'Tam Tạng Pāḷi (Tipiṭaka) Tiếng Việt — 217 Quyển | Tipitaka Pali',
     h1: 'Tam Tạng Kinh Điển Pāḷi (Tipiṭaka) — Bản Dịch Tiếng Việt',
     description: 'Đọc trọn bộ 217 quyển Tam Tạng Pāḷi (Tipiṭaka) đối chiếu Tiếng Việt — Pāḷi, tra từ điển DPD, 387.000+ định nghĩa chữ đậm và tìm kiếm toàn văn.',
     intro: 'Khám phá trọn bộ Tam Tạng Kinh Điển Pāḷi (Luật Tạng, Kinh Tạng, Vi Diệu Pháp), Chú Giải (Aṭṭhakathā) và Sớ Giải (Ṭīkā) với bản dịch Tiếng Việt đối chiếu từng câu.',
@@ -462,7 +462,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Mở Trình Đọc Tipiṭaka',
   },
   my: {
-    title: 'တိပိဋက ပါဠိတော် မြန်မာဘာသာပြန် — ကျမ်းပေါင်း ၂၁၇ ကျမ်း | Tipiṭaka Pāḷi',
+    title: 'တိပိဋက ပါဠိတော် မြန်မာဘာသာပြန် (၂၁၇ ကျမ်း) | Tipitaka Pali',
     h1: 'ဆဋ္ဌသံဂါယနာတင် တိပိဋက ပါဠိတော် (မြန်မာဘာသာပြန်)',
     description: 'ဆဋ္ဌသံဂါယနာတင် ပါဠိတော် ၂၁၇ ကျမ်းကို မြန်မာဘာသာပြန်၊ အဋ္ဌကထာ၊ ဋီကာ၊ DPD ပါဠိအဘိဓာန်တို့ဖြင့် အခမဲ့ ဖတ်ရှုလေ့လာပါ။',
     intro: 'ဝိနည်း၊ သုတ္တန်၊ အဘိဓမ္မာ ပါဠိတော် မူရင်းနှင့် မြန်မာဘာသာပြန် ကျမ်းဂန်များကို စာကြောင်းအလိုက် တွဲဖက်လေ့လာနိုင်ပါသည်။',
@@ -471,7 +471,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'စာဖတ်ခန်းသို့ ပြန်သွားရန်',
   },
   my_nissaya: {
-    title: 'တိပိဋက ပါဠိ-မြန်မာ နိဿယကျမ်းစာများ — Tipitaka Myanmar Nissaya | Tipiṭaka Pāḷi',
+    title: 'တိပိဋက ပါဠိ-မြန်မာ နိဿယကျမ်းစာများ | Tipitaka Pali',
     h1: 'ဆဋ္ဌသံဂါယနာ တိပိဋက ပါဠိ-မြန်မာ နိဿယ',
     description: 'ပါဠိတော်နှင့် အဋ္ဌကထာ ကျမ်းစာများကို ပုဒ်စဉ်အလိုက် မြန်မာ နိဿယ အနက်ဖွင့်ဆိုချက်၊ ပါဠိအဘိဓာန်တို့ဖြင့် ဖတ်ရှုလေ့လာနိုင်ပါသည်။',
     intro: 'ပုဒ်စဉ်အလိုက် မြန်မာ နိဿယ အနက်ဖွင့်ဆိုချက် ပါဝင်သော တိပိဋက ကျမ်းစာများကို မူရင်းပါဠိတော်နှင့် ယှဉ်တွဲလေ့လာနိုင်ပါသည်။',
@@ -480,7 +480,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'စာဖတ်ခန်းသို့ ပြန်သွားရန်',
   },
   si: {
-    title: 'ත්‍රිපිටක පාළි ග්‍රන්ථ මාලාව (සිංහල පරිවර්තනය) — පොත් 217 | Tipiṭaka Pāḷi',
+    title: 'ත්‍රිපිටක පාළි සිංහල පරිවර්තනය (පොත් 217) | Tipitaka Pali',
     h1: 'ඡට්ඨ සංගායනා ත්‍රිපිටක පාළි ග්‍රන්ථ — සිංහල පරිවර්තනය',
     description: 'ඡට්ඨ සංගායනා ත්‍රිපිටක පාළි පොත් 217 සිංහල පරිවර්තනය, අට්ඨකථා, ටීකා සහ DPD පාළි ශබ්දකෝෂය සමඟ නොමිලේ කියවන්න. TipitakaPali.org.',
     intro: 'විනය, සුත්ත සහ අභිධම්ම පිටක ග්‍රන්ථ මුල් පාළි පෙළ සමඟ සිංහල පරිවර්තනයෙන් හා පාළි ශබ්දකෝෂයෙන් හදාරන්න.',
@@ -498,7 +498,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: '打开巴利三藏阅读器',
   },
   th: {
-    title: 'พระไตรปิฎก ฉบับฉัฏฐสังคายนา ภาษาไทย — ครบ 217 คัมภีร์ | Tipiṭaka Pāḷi',
+    title: 'พระไตรปิฎก ภาษาไทย ครบ 217 คัมภีร์ | Tipitaka Pali',
     h1: 'พระไตรปิฎก ภาษาบาลี — คำแปลภาษาไทย ครบทั้ง 3 ปิฎก',
     description: 'อ่านพระไตรปิฎก 217 คัมภีร์ อรรถกถา และฎีกา ฉบับฉัฏฐสังคายนา พร้อมคำแปลภาษาไทยเทียบเคียงบาลี และพจนานุกรมบาลี DPD.',
     intro: 'ศึกษาพระไตรปิฎก ภาษาบาลี ฉบับฉัฏฐสังคายนา (พระวินัย พระสูตร พระอภิธรรม) อรรถกถา และฎีกา พร้อมคำแปลภาษาไทยแบบประโยคต่อประโยค',
@@ -516,7 +516,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'បើកកម្មវិធីអានព្រះត្រៃបិដក',
   },
   lo: {
-    title: 'ພະໄຕປິດົກ ພາສາບາລີ ແປເປັນພາສາລາວ — Lao Tipitaka Canon | Tipiṭaka Pāḷi',
+    title: 'ພະໄຕປິດົກ ພາສາບາລີ ແປພາສາລາວ | Tipitaka Pali',
     h1: 'ພະໄຕປິດົກ ພາສາບາລີ (ການແປພາສາລາວ)',
     description: 'ອ່ານພະໄຕປິດົກ ພາສາບາລີ ສະບັບສັງຄາຍະນາຄັ້ງທີ 6 ພ້ອມຄຳແປພາສາລາວ ປຽບທຽບປະໂຫຍກ ແລະວັດຈະນານຸກົມບາລີ DPD ໄດ້ຟຣີທຸກບ່ອນ.',
     intro: 'ສຶກສາພະໄຕປິດົກ ພາສາບາລີ ແລະຄຳແປພາສາລາວ ພ້ອມຄຳອະທິບາຍສັບຈາກພົດຈະນານຸກົມບາລີ DPD.',
@@ -525,7 +525,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'ເປີດໜ້າອ່ານພະໄຕປິດົກ',
   },
   ta: {
-    title: 'பாலி திரிபிடகம் தமிழ் மொழிபெயர்ப்பு — 217 நூல்கள் | Tipiṭaka Pāḷi',
+    title: 'பாலி திரிபிடகம் தமிழ் மொழிபெயர்ப்பு (217) | Tipitaka Pali',
     h1: 'சட்ட சங்காயன பாலி திரிபிடகம் (தமிழ் மொழிபெயர்ப்பு)',
     description: 'சட்ட சங்காயன பாலி திரிபிடகம் 217 நூல்களை தமிழ் மொழிபெயர்ப்பு, அட்டகதா உரைகள் மற்றும் DPD பாலி அகராதியுடன் வாசிக்கவும்.',
     intro: 'வினய, சுத்த, அபிதம்ம பிடகங்களின் மூல பாலி உரைகளையும் தமிழ் மொழிபெயர்ப்புகளையும் வாக்கிய வாரியாகப் படித்து ஆயுங்கள்.',
@@ -534,7 +534,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'திரிபிடக வாசிப்பியைத் திற',
   },
   hi: {
-    title: 'पालि तिपिटक हिन्दी अनुवाद — सम्पूर्ण 217 ग्रंथ व शब्दकोश | Tipiṭaka Pāḷi',
+    title: 'पालि तिपिटक हिन्दी अनुवाद (217 ग्रंथ) | Tipitaka Pali',
     h1: 'छट्ठ संगायन पालि तिपिटक (हिन्दी अनुवाद)',
     description: 'सम्पूर्ण 217 ग्रंथों का छट्ठ संगायन पालि तिपिटक, अट्ठकथा और टीका हिन्दी अनुवाद, देवनागरी लिपि व DPD पालि शब्दकोश के साथ पढ़ें।',
     intro: 'मूल पालि तिपिटक (विनय, सुत्त एवं अभिधम्म पिटक), अट्ठकथा और टीका का हिन्दी अनुवाद वाक्य-दर-वाक्य मूल पालि के साथ अध्ययन करें।',
@@ -543,7 +543,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'तिपिटक रीडर खोलें',
   },
   id: {
-    title: 'Tipiṭaka Kanon Pāḷi Terjemahan Bahasa Indonesia — 217 Kitab | Tipiṭaka Pāḷi',
+    title: 'Tipitaka Kanon Pali Bahasa Indonesia (217) | Tipitaka Pali',
     h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Terjemahan Indonesia',
     description: 'Baca 217 kitab Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi dalam Bahasa Indonesia berdampingan dengan teks Pāḷi, komentar Aṭṭhakathā, dan kamus DPD.',
     intro: 'Pelajari Kanon Pāḷi Theravāda (Vinaya, Sutta, dan Abhidhamma Piṭaka) secara utuh dalam terjemahan Bahasa Indonesia beserta kamus Pāḷi DPD.',
@@ -552,7 +552,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Buka Pembaca Tipiṭaka',
   },
   es: {
-    title: 'Canon Pāḷi Tipiṭaka en Español — 217 Libros y Diccionario | Tipiṭaka Pāḷi',
+    title: 'Canon Pali Tipitaka en Español — 217 Libros | Tipitaka Pali',
     h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Traducción al Español',
     description: 'Lee los 217 libros del Canon Pāḷi Chaṭṭha Saṅgāyana Tipiṭaka en español junto al texto original en pāḷi, comentarios Aṭṭhakathā y DPD.',
     intro: 'Explora el Canon Pāḷi completo (Vinaya, Sutta y Abhidhamma Piṭaka), comentarios y subcomentarios en traducción al español frase por frase.',
@@ -561,7 +561,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Abrir Lector Tipiṭaka',
   },
   fr: {
-    title: 'Canon Pāḷi Tipiṭaka en Français — 217 Livres et Dictionnaire | Tipiṭaka Pāḷi',
+    title: 'Canon Pali Tipitaka en Français — 217 Livres | Tipitaka Pali',
     h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Traduction Française',
     description: 'Lisez les 217 livres du Canon Pāḷi Chaṭṭha Saṅgāyana Tipiṭaka en français avec le texte pāḷi original, les commentaires et le dictionnaire DPD.',
     intro: 'Découvrez l’intégralité du Canon Pāḷi Theravāda (Vinaya, Sutta et Abhidhamma Piṭaka) en traduction française alignée phrase par phrase.',
@@ -570,7 +570,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Ouvrir le Lecteur Tipiṭaka',
   },
   de: {
-    title: 'Pāḷi-Kanon Tipiṭaka auf Deutsch — Alle 217 Bücher & Wörterbuch | Tipiṭaka Pāḷi',
+    title: 'Pali-Kanon Tipitaka auf Deutsch — 217 Bücher | Tipitaka Pali',
     h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Deutsche Übersetzung',
     description: 'Lesen Sie alle 217 Bücher des Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi-Kanons auf Deutsch neben dem Pāḷi-Originaltext, Aṭṭhakathā und DPD-Wörterbuch.',
     intro: 'Erkunden Sie den vollständigen Theravāda-Pāḷi-Kanon (Vinaya-, Sutta- und Abhidhamma-Piṭaka) in deutscher Übersetzung mit Satz-für-Satz-Abgleich.',
@@ -588,7 +588,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'ティピタカ・リーダーを開く',
   },
   pt: {
-    title: 'Cânone Pāḷi Tipiṭaka em Português — 217 Livros e Dicionário | Tipiṭaka Pāḷi',
+    title: 'Cânone Pali Tipitaka em Português (217 Livros) | Tipitaka Pali',
     h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Tradução em Português',
     description: 'Leia os 217 livros do Cânone Pāḷi Chaṭṭha Saṅgāyana Tipiṭaka em português com texto original em pāḷi, comentários Aṭṭhakathā e dicionário DPD.',
     intro: 'Explore o Cânone Pāḷi Theravāda completo (Vinaya, Sutta e Abhidhamma Piṭaka) em tradução para o português alinhada frase por frase.',
@@ -597,7 +597,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Abrir Leitor Tipiṭaka',
   },
   ru: {
-    title: 'Палийский канон Типитака на русском — 217 книг и словарь DPD | Tipiṭaka Pāḷi',
+    title: 'Палийский канон Типитака на русском (217 книг) | Tipitaka Pali',
     h1: 'Чаттха Сангаяна Типитака — Палийский канон на русском языке',
     description: 'Читайте 217 книг Палийского канона Чаттха Сангаяна Типитака в русском переводе вместе с оригиналом на пали, комментариями и словарём DPD.',
     intro: 'Изучайте полный Палийский канон Тхеравады (Виная, Сутта и Абхидхамма Питаки), комментарии Аттхакатха и Тика в построчном русском переводе.',
@@ -615,7 +615,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: '티삐따까 리더 열기',
   },
   ne: {
-    title: 'पालि तिपिटक नेपाली अनुवाद — २१७ ग्रन्थ र शब्दकोश | Tipiṭaka Pāḷi',
+    title: 'पालि तिपिटक नेपाली अनुवाद (२१७ ग्रन्थ) | Tipitaka Pali',
     h1: 'छट्ठ संगायन पालि तिपिटक — नेपाली अनुवाद',
     description: 'छट्ठ संगायन पालि तिपिटकका २१७ ग्रन्थहरू मूल पालि, अट्ठकथा, टीका, नेपाली अनुवाद र DPD पालि शब्दकोशसहित निःशुल्क अध्ययन गर्नुहोस्।',
     intro: 'विनय, सुत्त र अभिधम्म पिटकका सम्पूर्ण ग्रन्थहरू मूल पालिसँगै वाक्य-वाक्य नेपाली अनुवादमा पढ्नुहोस्।',
@@ -624,7 +624,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'तिपिटक रिडर खोल्नुहोस्',
   },
   be: {
-    title: 'পালি ত্রিপিটক বাংলা অনুবাদ — সম্পূর্ণ ২১৭টি গ্রন্থ ও অভিধান | Tipiṭaka Pāḷi',
+    title: 'পালি ত্রিপিটক বাংলা অনুবাদ (২১৭টি গ্রন্থ) | Tipitaka Pali',
     h1: 'ছট্ঠ সঙ্গায়ন পালি ত্রিপিটক — বাংলা অনুবাদ',
     description: 'ছট্ঠ সঙ্গায়ন পালি ত্রিপিটকের ২১৭টি গ্রন্থ মূল পালি, অট্ঠকথা ও টীকার বাংলা অনুবাদ এবং DPD পালি অভিধানসহ বিনামূল্যে পড়ুন।',
     intro: 'বিনয়, সুত্ত ও অভিধম্ম পিটকের মূল পালি গ্রন্থ এবং অট্ঠকথা ও টীকা বাংলা অনুবাদে বাক্য-বিন্যাসসহ অধ্যয়ন করুন।',
@@ -633,7 +633,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'ত্রিপিটক পাঠক খুলুন',
   },
   cs: {
-    title: 'Pálijský kánon Tipiṭaka v češtině — Všech 217 knih a slovník | Tipiṭaka Pāḷi',
+    title: 'Pálijský kánon Tipitaka v češtině (217 knih) | Tipitaka Pali',
     h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Český překlad',
     description: 'Čtěte všech 217 knih pálijského kánonu Chaṭṭha Saṅgāyana Tipiṭaka v češtině spolu s originálním textem v pálí, komentáři a slovníkem DPD.',
     intro: 'Prozkoumejte kompletní théravádový pálijský kánon (Vinaja, Sutta a Abhidhamma Pitaka), komentáře Atthakathá a Tíká v českém překladu.',
@@ -642,7 +642,7 @@ export const LOCALIZED_CANON_HUBS = {
     backToReaderLabel: 'Otevřít čtečku Tipiṭaka',
   },
   mr: {
-    title: 'पालि तिपिटक मराठी भाषांतर — संपूर्ण २१७ ग्रंथ आणि शब्दकोश | Tipiṭaka Pāḷi',
+    title: 'पालि तिपिटक मराठी भाषांतर (२१७ ग्रंथ) | Tipitaka Pali',
     h1: 'छट्ठ संगायन पालि तिपिटक — मराठी भाषांतर',
     description: 'छट्ठ संगायन पालि तिपिटकाचे सर्व २१७ ग्रंथ मूळ पालि, अट्ठकथा, टीका, मराठी भाषांतर आणि DPD पालि शब्दकोशासह मोफत वाचा आणि अभ्यासा.',
     intro: 'विनय, सुत्त आणि अभिधम्म पिटकाचे संपूर्ण ग्रंथ मूळ पालि पाठासह मराठी भाषांतरात वाक्यनिहाय अभ्यासा.',
@@ -655,7 +655,7 @@ export const LOCALIZED_CANON_HUBS = {
 export function getCanonHubCopy(langMeta = null) {
   if (!langMeta) {
     return {
-      title: 'Complete Pāḷi Canon (217 Books) — Chaṭṭha Saṅgāyana Tipiṭaka | Tipiṭaka Pāḷi',
+      title: 'Pali Canon Index (217 Books) — Chattha Sangayana Tipitaka',
       h1: 'Complete Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon (217 Books)',
       description: 'Browse all 217 books of the Theravāda Pāḷi Canon (Mūla, Aṭṭhakathā, Ṭīkā) with 17 Pāḷi scripts, 23 translations, and Digital Pāḷi Dictionary.',
       intro: 'Full directory of the Chaṭṭha Saṅgāyana Tipiṭaka (VRI / CSCD) organized into Root Texts (Mūla), Commentaries (Aṭṭhakathā), Sub-commentaries (Ṭīkā), and Classical Treatises (Añña).',

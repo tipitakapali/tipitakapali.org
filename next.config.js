@@ -32,6 +32,13 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  env: {
+    ...(!isExport
+      ? {
+          NEXT_PUBLIC_PREFER_VPS_API: process.env.NEXT_PUBLIC_PREFER_VPS_API ?? 'true',
+        }
+      : {}),
+  },
   // Reduce Legacy JavaScript: browserslist in package.json ["baseline widely available"]
   // saves ES5 transforms; remaining 14 KiB is Next's mandatory fetch/URL polyfill (Turbopack)
   experimental: {
@@ -67,7 +74,17 @@ const nextConfig = {
           const edgeCacheHeaders = [
             {
               key: 'Cache-Control',
-              value: 'public, s-maxage=86400, stale-while-revalidate=604800',
+              value: 'public, max-age=300, s-maxage=86400, stale-while-revalidate=604800',
+            },
+            {
+              key: 'CDN-Cache-Control',
+              value: 'public, max-age=86400, stale-while-revalidate=604800',
+            },
+          ];
+          const immutableAssetHeaders = [
+            {
+              key: 'Cache-Control',
+              value: 'public, max-age=31536000, immutable',
             },
           ];
           return [
@@ -81,7 +98,19 @@ const nextConfig = {
               ],
             },
             {
+              source: '/fonts/:path*',
+              headers: immutableAssetHeaders,
+            },
+            {
+              source: '/',
+              headers: edgeCacheHeaders,
+            },
+            {
               source: '/book/:path*',
+              headers: edgeCacheHeaders,
+            },
+            {
+              source: '/chapter/:path*',
               headers: edgeCacheHeaders,
             },
             {
@@ -94,6 +123,10 @@ const nextConfig = {
             },
             {
               source: '/canon/:path*',
+              headers: edgeCacheHeaders,
+            },
+            {
+              source: '/:page(info|download|pali-script-converter)',
               headers: edgeCacheHeaders,
             },
             {

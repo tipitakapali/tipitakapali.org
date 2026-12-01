@@ -18,7 +18,48 @@ const _dbHandles = new Map(); // filename -> db handle | null
 const _availLangsCache = new Map(); // `${bookCode}|${chapterIndex ?? 'book'}` -> Set<string> | null
 const _transChapsCache = new Map(); // `${langCode}|${bookCode}` -> Set<number> | null
 const _transBooksCache = new Map(); // langCode -> Set<string> | null
+const _chapterContentCache = new Map(); // composite key -> chapterContent
 const _transV2Cache = new WeakMap();
+const _stmtCache = new WeakMap(); // db -> Map<sql, Statement>
+
+const MAX_AVAIL_LANGS_CACHE = 2048;
+const MAX_TRANS_CHAPS_CACHE = 512;
+const MAX_CHAPTER_CONTENT_CACHE = 128;
+
+function lruSet(map, key, val, maxEntries) {
+  if (map.has(key)) {
+    map.delete(key);
+  }
+  while (map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+  map.set(key, val);
+  return val;
+}
+
+function lruGet(map, key) {
+  if (!map.has(key)) return undefined;
+  const val = map.get(key);
+  map.delete(key);
+  map.set(key, val);
+  return val;
+}
+
+function prepareCached(db, sql) {
+  let map = _stmtCache.get(db);
+  if (!map) {
+    map = new Map();
+    _stmtCache.set(db, map);
+  }
+  let stmt = map.get(sql);
+  if (!stmt) {
+    stmt = db.prepare(sql);
+    map.set(sql, stmt);
+  }
+  return stmt;
+}
 
 function isV2TransDb(db) {
   if (!db) return false;
@@ -147,6 +188,16 @@ async function openReadOnlyDb(filename) {
       driver.type === 'better-sqlite3'
         ? new driver.Ctor(fullPath, { readonly: true })
         : new driver.Ctor(fullPath, { readOnly: true });
+    try {
+      if (driver.type === 'better-sqlite3') {
+        db.pragma('query_only = ON');
+        db.pragma('temp_store = MEMORY');
+        db.pragma('cache_size = -4000'); // ~4MB bounded SQLite page cache per DB handle
+        db.pragma('mmap_size = 33554432'); // 32MB mmap for sub-ms reads
+      } else if (typeof db.exec === 'function') {
+        db.exec('PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -4000;');
+      }
+    } catch (_) {}
     _dbHandles.set(filename, db);
     return db;
   } catch (err) {
@@ -198,9 +249,10 @@ async function readPaliChapterFromDb(bookCode, chapterIndex) {
   // 1. Prefer chapters.html / chapters.html_z (100% coverage in tipitaka.db) so heading
   //    classification (<p class="chapter|subhead|title|...">) and data-para numbers are exact.
   try {
-    const row = db
-      .prepare('SELECT html, html_z FROM chapters WHERE book_code = ? AND chapter_index = ? LIMIT 1')
-      .get(bookCode, chapterIndex);
+    const row = prepareCached(
+      db,
+      'SELECT html, html_z FROM chapters WHERE book_code = ? AND chapter_index = ? LIMIT 1'
+    ).get(bookCode, chapterIndex);
     if (row) {
       let html = row.html ? String(row.html) : '';
       if (!html && row.html_z) {
@@ -290,7 +342,7 @@ export async function getTranslatedChapterIndices(bookCode, langCode) {
   if (IS_OFFLINE_APP || !bookCode || !isValidTranslationLang(langCode)) return null;
   const cacheKey = `${langCode}|${bookCode}`;
   if (_transChapsCache.has(cacheKey)) {
-    return _transChapsCache.get(cacheKey);
+    return lruGet(_transChapsCache, cacheKey);
   }
   const db = await openReadOnlyDb(`translation_${langCode}.db`);
   if (!db) {
@@ -298,18 +350,16 @@ export async function getTranslatedChapterIndices(bookCode, langCode) {
   }
   try {
     const rows = isV2TransDb(db)
-      ? db
-          .prepare('SELECT chapter_index FROM chapter_trans_pack WHERE book_code = ? ORDER BY chapter_index ASC')
-          .all(bookCode)
-      : db
-          .prepare(
-            'SELECT DISTINCT chapter_index FROM paragraph_translations ' +
-              'WHERE book_code = ? ORDER BY chapter_index ASC'
-          )
-          .all(bookCode);
+      ? prepareCached(
+          db,
+          'SELECT chapter_index FROM chapter_trans_pack WHERE book_code = ? ORDER BY chapter_index ASC'
+        ).all(bookCode)
+      : prepareCached(
+          db,
+          'SELECT DISTINCT chapter_index FROM paragraph_translations WHERE book_code = ? ORDER BY chapter_index ASC'
+        ).all(bookCode);
     const set = new Set(rows.map((r) => Number(r.chapter_index)));
-    _transChapsCache.set(cacheKey, set);
-    return set;
+    return lruSet(_transChapsCache, cacheKey, set, MAX_TRANS_CHAPS_CACHE);
   } catch (_) {
     return null;
   }
@@ -328,7 +378,7 @@ export async function getAvailableTranslationLangs(bookCode, chapterIndex = null
       : null;
   const cacheKey = `${bookCode}|${safeChap === null ? 'book' : safeChap}`;
   if (_availLangsCache.has(cacheKey)) {
-    return _availLangsCache.get(cacheKey);
+    return lruGet(_availLangsCache, cacheKey);
   }
 
   const available = new Set();
@@ -343,16 +393,14 @@ export async function getAvailableTranslationLangs(bookCode, chapterIndex = null
       const tbl = useV2 ? 'chapter_trans_pack' : 'paragraph_translations';
       const row =
         safeChap !== null
-          ? db
-              .prepare(
-                `SELECT 1 AS ok FROM ${tbl} WHERE book_code = ? AND chapter_index = ? LIMIT 1`
-              )
-              .get(bookCode, safeChap)
-          : db
-              .prepare(
-                `SELECT 1 AS ok FROM ${tbl} WHERE book_code = ? LIMIT 1`
-              )
-              .get(bookCode);
+          ? prepareCached(
+              db,
+              `SELECT 1 AS ok FROM ${tbl} WHERE book_code = ? AND chapter_index = ? LIMIT 1`
+            ).get(bookCode, safeChap)
+          : prepareCached(
+              db,
+              `SELECT 1 AS ok FROM ${tbl} WHERE book_code = ? LIMIT 1`
+            ).get(bookCode);
       if (row) {
         available.add(t.code);
       }
@@ -362,8 +410,7 @@ export async function getAvailableTranslationLangs(bookCode, chapterIndex = null
   if (!openedAnyDb) {
     return null;
   }
-  _availLangsCache.set(cacheKey, available);
-  return available;
+  return lruSet(_availLangsCache, cacheKey, available, MAX_AVAIL_LANGS_CACHE);
 }
 
 async function readTranslationChapterFromDb(bookCode, chapterIndex, langCode) {
@@ -505,6 +552,11 @@ export async function getSsrChapterContent({
     }
   }
 
+  const contentCacheKey = `${bookCode}|${safeChapIdx}|${translationLang ? `tr:${translationLang}` : `sc:${scriptId || 'ro'}`}|${effectiveMaxParagraphs}|${effectiveMaxChars}`;
+  if (_chapterContentCache.has(contentCacheKey)) {
+    return lruGet(_chapterContentCache, contentCacheKey);
+  }
+
   let paliRows = await readPaliChapterFromDb(bookCode, safeChapIdx);
   let source = paliRows ? 'sqlite' : 'none';
   if (!paliRows && !IS_STATIC_EXPORT) {
@@ -572,7 +624,7 @@ export async function getSsrChapterContent({
     }
   }
 
-  return {
+  const result = {
     bookCode,
     chapterIndex: safeChapIdx,
     scriptId: translationLang ? null : scriptId,
@@ -583,4 +635,5 @@ export async function getSsrChapterContent({
     truncated,
     paragraphs: combined,
   };
+  return lruSet(_chapterContentCache, contentCacheKey, result, MAX_CHAPTER_CONTENT_CACHE);
 }

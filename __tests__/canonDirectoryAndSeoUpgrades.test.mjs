@@ -58,11 +58,19 @@ test('POPULAR_BOOKS, BOOK_SEARCH_NAMES, and all 23 LOCALIZED_CANON_HUBS match ca
 
   const seenTitles = new Set();
   const seenDescs = new Set();
+  const mainHub = canonDir.getCanonHubCopy(null);
+  assert.ok(
+    mainHub.title.length >= 42 && mainHub.title.length <= 63,
+    `Main /canon title out of optimal SERP bounds (${mainHub.title.length}): ${mainHub.title}`
+  );
   assert.equal(seoMod.TRANSLATION_LANGS.length, 23);
   for (const lang of seoMod.TRANSLATION_LANGS) {
     const hub = canonDir.LOCALIZED_CANON_HUBS[lang.code];
     assert.ok(hub, `Missing LOCALIZED_CANON_HUBS entry for ${lang.code}`);
-    assert.ok(hub.title.length >= 42, `Short hub title for ${lang.code}: ${hub.title.length}`);
+    assert.ok(
+      hub.title.length >= 42 && hub.title.length <= 63,
+      `Out-of-bounds hub title (${hub.title.length}) for ${lang.code}: ${hub.title}`
+    );
     assert.ok(
       hub.description.length >= 110 && hub.description.length <= 160,
       `Bad hub desc len (${hub.description.length}) for ${lang.code}: ${hub.description}`
@@ -269,4 +277,107 @@ print('OK', len(locs))
     { cwd: rootDir, encoding: 'utf8' }
   );
   assert.match(staticCheck, /OK 247/);
+});
+
+test('SsrBookArticle renders Connected Canonical Layers (Mula/Atthakatha/Tika) and falls back safely for partial translations', () => {
+  const SsrBookArticle = compileModule('components/SsrBookArticle.jsx', {
+    react: React,
+    '../services/transliterate.js': transliterate,
+    '../services/seoMetadata.js': seoMod,
+  }).default;
+
+  const dhpCode = 's0502m.mul';
+  const dhpEntry = catalog[dhpCode];
+  assert.ok(dhpEntry?.mat?.attha_code === 's0502a.att', 'Expected Dhammapada mat.attha_code to be s0502a.att');
+
+  const romanSeo = seoMod.buildBookSeoMetadata(dhpCode, dhpEntry, chapMap.get(dhpCode) || []);
+  const romanHtml = renderToStaticMarkup(
+    React.createElement(SsrBookArticle, {
+      bookCode: dhpCode,
+      entry: dhpEntry,
+      chaptersForBook: chapMap.get(dhpCode) || [],
+      seo: romanSeo,
+    })
+  );
+  assert.match(romanHtml, /Connected Canonical Layers/);
+  assert.match(romanHtml, /href="\/book\/s0502a\.att"/);
+
+  const viSeo = seoMod.buildBookSeoMetadata(dhpCode, dhpEntry, chapMap.get(dhpCode) || [], {
+    translationLang: 'vi',
+  });
+  const viHtml = renderToStaticMarkup(
+    React.createElement(SsrBookArticle, {
+      bookCode: dhpCode,
+      entry: dhpEntry,
+      chaptersForBook: chapMap.get(dhpCode) || [],
+      seo: viSeo,
+      translatedBookCodes: new Set([dhpCode, 's0502a.att']),
+    })
+  );
+  assert.match(viHtml, /href="\/translation\/vi\/s0502a\.att"/);
+
+  const loSeo = seoMod.buildBookSeoMetadata(dhpCode, dhpEntry, chapMap.get(dhpCode) || [], {
+    translationLang: 'lo',
+  });
+  const loHtml = renderToStaticMarkup(
+    React.createElement(SsrBookArticle, {
+      bookCode: dhpCode,
+      entry: dhpEntry,
+      chaptersForBook: chapMap.get(dhpCode) || [],
+      seo: loSeo,
+      translatedBookCodes: new Set([dhpCode]), // s0502a.att absent from partial Lao DB
+    })
+  );
+  assert.match(loHtml, /href="\/book\/s0502a\.att"/);
+  assert.ok(!loHtml.includes('href="/translation/lo/s0502a.att"'), 'Must not link to untranslated noindex sibling book');
+});
+
+test('VPS SSR Option 1 config: next.config.js, ecosystem.vps.config.js, and shell deploy scripts are valid', () => {
+  const layoutSrc = fs.readFileSync(path.join(rootDir, 'app', 'layout.js'), 'utf8');
+  assert.match(layoutSrc, /locale:\s*'en_US'/);
+  assert.match(layoutSrc, /alternateLocales:\s*\['pi_IN',/);
+
+  const ssrCheck = execFileSync(
+    'node',
+    [
+      '-e',
+      `
+      const assert = require('node:assert/strict');
+      delete process.env.NEXT_EXPORT;
+      delete process.env.STATIC_EXPORT;
+      const cfg = require('./next.config.js');
+      assert.equal(cfg.output, 'standalone');
+      assert.equal(cfg.env.NEXT_PUBLIC_PREFER_VPS_API, 'true');
+      const eco = require('./ecosystem.vps.config.js');
+      assert.equal(eco.apps.length, 2);
+      assert.equal(eco.apps[0].name, 'api.tipitakapali.org');
+      assert.equal(eco.apps[1].name, 'web.tipitakapali.org');
+      `,
+    ],
+    { cwd: rootDir, encoding: 'utf8' }
+  );
+  assert.equal(typeof ssrCheck, 'string');
+
+  const exportCheck = execFileSync(
+    'node',
+    [
+      '-e',
+      `
+      const assert = require('node:assert/strict');
+      process.env.STATIC_EXPORT = 'true';
+      const cfg = require('./next.config.js');
+      assert.equal(cfg.output, 'export');
+      assert.equal(cfg.env.NEXT_PUBLIC_PREFER_VPS_API, undefined);
+      `,
+    ],
+    { cwd: rootDir, encoding: 'utf8' }
+  );
+  assert.equal(typeof exportCheck, 'string');
+
+  execFileSync('bash', ['-n', path.join(rootDir, 'scripts', 'setup_vps_web_nginx.sh')]);
+  execFileSync('bash', ['-n', path.join(rootDir, 'scripts', 'deploy_vps_ssr.sh')]);
+
+  const proxySrc = fs.readFileSync(path.join(rootDir, 'proxy.js'), 'utf8');
+  assert.match(proxySrc, /pathname === '\/mula' \|\| pathname === '\/mula\.html'/);
+  assert.match(proxySrc, /pathname\.startsWith\('\/chapter\/'\)/);
 });

@@ -899,7 +899,7 @@ export async function fetchPaliSentences(bookCode, chapterIndex = null) {
   }
 
   return cachedFetch(wholeBookKey, async () => {
-    if (!isLocalDynamicHost()) {
+    if (!isLocalDynamicHost() && !PREFER_VPS_API) {
       try {
         const res = await fetch(`/api/book/${encodeURIComponent(cleanCode)}/pali_sentences.json`);
         if (res.ok) return await res.json();

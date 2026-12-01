@@ -14,6 +14,7 @@ export default function SsrBookArticle({
   chapterContent = null,
   availableTranslationLangs = null,
   availableChapterIndices = null,
+  translatedBookCodes = null,
 }) {
   if (!entry || !seo) return null;
 
@@ -91,6 +92,47 @@ export default function SsrBookArticle({
   const paragraphs = Array.isArray(chapterContent?.paragraphs)
     ? chapterContent.paragraphs
     : [];
+
+  const translatedBookSet =
+    translatedBookCodes instanceof Set
+      ? translatedBookCodes
+      : Array.isArray(translatedBookCodes)
+        ? new Set(translatedBookCodes)
+        : null;
+
+  const mat = entry?.mat || null;
+  const connectedLayers = [];
+  if (mat) {
+    const candidates = [
+      { role: 'Mūla (Root Text)', code: mat.mula_code, rawTitle: mat.mula_title },
+      { role: 'Aṭṭhakathā (Commentary)', code: mat.attha_code, rawTitle: mat.attha_title },
+      { role: 'Ṭīkā (Sub-commentary)', code: mat.tika_code, rawTitle: mat.tika_title },
+    ];
+    for (const c of candidates) {
+      if (!c.code || c.code === bookCode) continue;
+      if (connectedLayers.some((x) => x.code === c.code)) continue;
+      const cleanRaw = capitalizePali(c.rawTitle || c.code);
+      const displayLabel = scriptMeta
+        ? convertPaliScript(cleanRaw, scriptMeta.scriptId)
+        : cleanRaw;
+      const useLang =
+        langMeta && (!translatedBookSet || translatedBookSet.has(c.code))
+          ? langMeta.code
+          : null;
+      const href = buildCanonicalPath({
+        bookCode: c.code,
+        scriptPrefix: scriptMeta?.code || null,
+        translationLang: useLang,
+        chapterNum: null,
+      });
+      connectedLayers.push({
+        role: c.role,
+        code: c.code,
+        displayLabel,
+        href,
+      });
+    }
+  }
 
   return (
     <article className="ssr-reader-article" lang={seo.inLanguage}>
@@ -266,6 +308,25 @@ export default function SsrBookArticle({
                 );
               })}
             </ol>
+          </nav>
+        </section>
+      )}
+
+      {connectedLayers.length > 0 && (
+        <section className="ssr-section" aria-labelledby="ssr-mat-heading">
+          <h2 id="ssr-mat-heading" className="ssr-section-h2">
+            Connected Canonical Layers (Mūla · Aṭṭhakathā · Ṭīkā)
+          </h2>
+          <nav aria-label="Connected commentaries and root text">
+            <ul className="ssr-pill-list">
+              {connectedLayers.map((layer) => (
+                <li key={layer.code}>
+                  <a href={layer.href} className="ssr-pill">
+                    {layer.role}: {layer.displayLabel}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </nav>
         </section>
       )}

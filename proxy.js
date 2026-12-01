@@ -70,12 +70,24 @@ export function proxy(request) {
   const isHtmlDoc = /\.html?$/i.test(pathname);
   const isStaticDoc = isStaticAsset || isHtmlDoc || /\.md$/i.test(pathname);
 
-  // 1. Canonicalize legacy /book/{code}{N} -> 301 /book/{code}/{N+1} and /book/{code}(/{ch})?l={lang} -> 301 /translation/{lang}/{code}(/{ch})
-  if (pathname.startsWith('/book/') && !isStaticDoc) {
+  // 0. Legacy root entrypoints (/mula, /mula.html) -> 301 /
+  if (pathname === '/mula' || pathname === '/mula.html') {
+    const target = request.nextUrl.clone();
+    target.pathname = '/';
+    const redirectResp = NextResponse.redirect(target, 301);
+    redirectResp.headers.set('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    return redirectResp;
+  }
+
+  // 1. Canonicalize legacy /chapter/* -> 301 /book/* (or /translation/*), /book/{code}{N} -> 301 /book/{code}/{N+1},
+  //    and /book/{code}(/{ch})?l={lang} -> 301 /translation/{lang}/{code}(/{ch})
+  const isBookPath = pathname.startsWith('/book/') && !isStaticDoc;
+  const isLegacyChapterPath = pathname.startsWith('/chapter/') && !isStaticDoc;
+  if (isBookPath || isLegacyChapterPath) {
     const sp = request.nextUrl.searchParams;
     const rawLang = sp.get('l') || sp.get('lang') || sp.get('db');
     const langCode = normalizeRequestedLang(rawLang);
-    const segs = pathname.replace(/^\/book\//, '').split('/').filter(Boolean);
+    const segs = pathname.replace(/^\/(?:book|chapter)\//, '').split('/').filter(Boolean);
     const safeDecode = (s) => {
       try {
         return decodeURIComponent(s);
@@ -86,7 +98,7 @@ export function proxy(request) {
     const bookSeg = segs[0] ? safeDecode(segs[0]) : '';
     const chapSeg = segs[1] ? safeDecode(segs[1]) : '';
 
-    // 1a. Legacy 0-based chapter suffix (/book/s0102m.mul8 -> 301 /book/s0102m.mul/9 or /translation/{lang}/s0102m.mul/9)
+    // 1a. Legacy 0-based chapter suffix (/book/s0102m.mul8 or /chapter/abh03m10.mul8 -> 301 /book/{code}/{N+1})
     // Only redirect valid catalog books and in-range chapter indices so bogus URLs 404 directly (no 301->404 chains).
     if (segs.length === 1 && bookSeg) {
       const legacyMatch = bookSeg.match(LEGACY_CHAP_SUFFIX_RE);
@@ -123,7 +135,45 @@ export function proxy(request) {
       }
     }
 
-    // 1b. Legacy ?l={lang} on valid Roman book URLs -> 301 /translation/{lang}/{book_code}(/{chapter})
+    // 1b. Legacy /chapter/{code}(/{chapter}) -> 301 /book/{code}(/{chapter}) (or /translation/{lang}/...)
+    if (
+      isLegacyChapterPath &&
+      segs.length >= 1 &&
+      segs.length <= 2 &&
+      bookSeg &&
+      (!chapSeg || /^[1-9]\d*$/.test(chapSeg))
+    ) {
+      const hasScriptPrefix = SCRIPT_PREFIX_RE.test(bookSeg);
+      const cleanBookCode = hasScriptPrefix ? bookSeg.replace(SCRIPT_PREFIX_RE, '') : bookSeg;
+      if (BOOK_CODE_RE.test(cleanBookCode)) {
+        const catalog = getBooksCatalog();
+        const chapsForBook = getChaptersByBook().get(cleanBookCode) || [];
+        const chapNum = chapSeg ? parseInt(chapSeg, 10) : null;
+        const isValidChapterRoute =
+          Boolean(catalog[cleanBookCode]) &&
+          (!hasScriptPrefix || bookSeg.startsWith(bookSeg.match(SCRIPT_PREFIX_RE)[0].toLowerCase())) &&
+          (!chapNum || (chapNum >= 1 && chapNum <= chapsForBook.length));
+
+        if (isValidChapterRoute) {
+          const target = request.nextUrl.clone();
+          if (langCode && !hasScriptPrefix) {
+            target.pathname = chapSeg
+              ? `/translation/${langCode}/${cleanBookCode}/${chapSeg}`
+              : `/translation/${langCode}/${cleanBookCode}`;
+            target.searchParams.delete('l');
+            target.searchParams.delete('lang');
+            target.searchParams.delete('db');
+          } else {
+            target.pathname = chapSeg ? `/book/${bookSeg}/${chapSeg}` : `/book/${bookSeg}`;
+          }
+          const redirectResp = NextResponse.redirect(target, 301);
+          redirectResp.headers.set('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+          return redirectResp;
+        }
+      }
+    }
+
+    // 1c. Legacy ?l={lang} on valid Roman book URLs -> 301 /translation/{lang}/{book_code}(/{chapter})
     // Validate against catalog & chapter bounds so invalid books/chapters return direct HTTP 404.
     if (langCode) {
       // Only redirect clean Roman book URLs (preserve script-prefixed /book/{script}.{code}?l= if explicitly combined)
