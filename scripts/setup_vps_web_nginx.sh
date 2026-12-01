@@ -43,6 +43,13 @@ mkdir -p /var/cache/nginx/tipitaka_ssr
 chown -R www-data:www-data /var/cache/nginx/tipitaka_ssr
 chmod -R 750 /var/cache/nginx/tipitaka_ssr
 
+mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+cat <<'HOOK' > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+#!/usr/bin/env bash
+systemctl reload nginx
+HOOK
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
 if ! command -v nginx >/dev/null 2>&1; then
   apt-get update -y
   apt-get install -y nginx
