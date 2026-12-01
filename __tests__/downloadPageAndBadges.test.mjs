@@ -14,8 +14,8 @@ const STORE_URLS = {
   android: 'https://play.google.com/store/apps/details?id=org.tipitakapali.android',
   ios: 'https://apps.apple.com/app/id6743404213',
   windows: 'https://apps.microsoft.com/detail/9nl71sjp2xmh',
-  macos: 'https://apps.apple.com/app/id6743404213?platform=mac',
 };
+const PENDING_MAC_STORE_URL = 'https://apps.apple.com/app/id6743404213?platform=mac';
 
 function compileModule(relPath, stubs = {}) {
   const fullPath = path.resolve(rootDir, relPath);
@@ -93,10 +93,11 @@ test('public/download.html is semantic, accessible, dark-mode-ready, and include
   assert.equal(h1Matches.length, 1, 'download.html must have exactly one <h1>');
   assert.match(html, /:focus-visible/);
 
-  // Exact 4 live store URLs and all 8 badge files
+  // Exact 3 live store URLs while macOS App Store build is in review
   for (const [platform, url] of Object.entries(STORE_URLS)) {
     assert.ok(html.includes(url), `download.html missing ${platform} store URL: ${url}`);
   }
+  assert.ok(!html.includes(PENDING_MAC_STORE_URL), 'download.html must temporarily hide unapproved Mac App Store link');
   for (const badge of [
     '/Google_Play_Store_badge_EN.svg',
     '/Google_Play_Store_badge_EN_light.svg',
@@ -104,8 +105,6 @@ test('public/download.html is semantic, accessible, dark-mode-ready, and include
     '/download-on-the-app-store-light.svg',
     '/get-it-from-microsoft.svg',
     '/get-it-from-microsoft-light.svg',
-    '/download-on-the-mac-app-store.svg',
-    '/download-on-the-mac-app-store-light.svg',
   ]) {
     assert.ok(html.includes(badge), `download.html missing badge reference: ${badge}`);
   }

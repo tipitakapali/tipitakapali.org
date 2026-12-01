@@ -22,6 +22,8 @@ export default function WelcomeView() {
   // Light variants for light/sepia to avoid harsh black on light UI
   const isLightBadge = settings?.theme === 'classic' || settings?.theme === 'white' || settings?.theme === 'sepia';
   const isOfflineApp = process.env.NEXT_PUBLIC_OFFLINE_APP === 'true';
+  // Temporarily hidden while unified macOS build is in App Store review; flip to true once approved
+  const showMacAppStore = false;
   const appStoreSrc = isLightBadge ? '/download-on-the-app-store-light.svg' : '/download-on-the-app-store.svg';
   const playStoreSrc = isLightBadge ? '/Google_Play_Store_badge_EN_light.svg' : '/Google_Play_Store_badge_EN.svg';
   const macAppStoreSrc = isLightBadge ? '/download-on-the-mac-app-store-light.svg' : '/download-on-the-mac-app-store.svg';
@@ -266,20 +268,22 @@ export default function WelcomeView() {
                 />
               </a>
 
-              {/* macOS Mac App Store */}
-              <a
-                href="https://apps.apple.com/app/id6743404213?platform=mac"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
-                title="Download on the Mac App Store (macOS)"
-              >
-                <img
-                  src={macAppStoreSrc}
-                  alt="Download on the Mac App Store"
-                  className="h-[38px] sm:h-[40px] w-auto object-contain block"
-                />
-              </a>
+              {/* macOS Mac App Store (temporarily hidden until App Store review completes) */}
+              {showMacAppStore && (
+                <a
+                  href="https://apps.apple.com/app/id6743404213?platform=mac"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-all duration-200 hover:scale-[1.03] active:scale-95 inline-flex items-center shrink-0 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg overflow-hidden shadow-sm hover:border-[var(--accent)] hover:shadow-md"
+                  title="Download on the Mac App Store (macOS)"
+                >
+                  <img
+                    src={macAppStoreSrc}
+                    alt="Download on the Mac App Store"
+                    className="h-[38px] sm:h-[40px] w-auto object-contain block"
+                  />
+                </a>
+              )}
             </div>
           </>
         )}
