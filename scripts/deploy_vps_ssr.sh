@@ -55,9 +55,14 @@ rm -rf .next/standalone/public .next/standalone/.next/static
 cp -R public .next/standalone/public
 cp -R .next/static .next/standalone/.next/static
 
-# Clear local Nginx SSR cache if writable so fresh HTML/chunks are served immediately
-if [ -d "/var/cache/nginx/tipitaka_ssr" ] && [ -w "/var/cache/nginx/tipitaka_ssr" ]; then
-  find /var/cache/nginx/tipitaka_ssr -mindepth 1 -delete 2>/dev/null || true
+# Clear local Nginx SSR cache so fresh HTML/static pages are served immediately
+if [ -d "/var/cache/nginx/tipitaka_ssr" ]; then
+  if [ -w "/var/cache/nginx/tipitaka_ssr" ]; then
+    find /var/cache/nginx/tipitaka_ssr -mindepth 1 -delete 2>/dev/null || true
+  else
+    echo ">>> Clearing Nginx SSR cache (/var/cache/nginx/tipitaka_ssr)..."
+    sudo find /var/cache/nginx/tipitaka_ssr -mindepth 1 -delete 2>/dev/null || true
+  fi
 fi
 
 echo ">>> [4/5] Reloading PM2 services (api.tipitakapali.org + web.tipitakapali.org)..."
