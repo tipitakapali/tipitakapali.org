@@ -208,8 +208,12 @@ export function proxy(request) {
   // 2. Markdown for Agents Content Negotiation (Accept: text/markdown per llmstxt.org & Cloudflare Markdown for Agents)
   if (prefersMarkdownAccept(accept) && !pathname.startsWith('/api/') && !isStaticAsset) {
     const cleanPath = pathname.replace(/^\/+/, '');
-    const rewriteTarget = cleanPath ? `/api/markdown/${cleanPath}` : '/api/markdown';
-    const response = NextResponse.rewrite(new URL(rewriteTarget, request.url));
+    const rewriteUrl = request.nextUrl.clone();
+    if (rewriteUrl.hostname === 'localhost' || rewriteUrl.hostname === '127.0.0.1') {
+      rewriteUrl.protocol = 'http:';
+    }
+    rewriteUrl.pathname = cleanPath ? `/api/markdown/${cleanPath}` : '/api/markdown';
+    const response = NextResponse.rewrite(rewriteUrl);
     response.headers.set('Vary', 'Accept');
     return response;
   }
