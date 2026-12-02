@@ -10,7 +10,7 @@ const {
 } = require('./transliterate');
 
 const SITE_URL = 'https://tipitakapali.org';
-const DEFAULT_SEO_TITLE = 'Tipitaka Pali — Read Pali Canon Online with Translations';
+const DEFAULT_SEO_TITLE = 'Tipitaka Pali — Read The Pali Canon Online with Translations';
 const DEFAULT_SEO_DESCRIPTION =
   'Read the 217-book Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon in 17 scripts with 23 modern translations, DPD dictionary, 387K+ bold definitions, and fast search.';
 
