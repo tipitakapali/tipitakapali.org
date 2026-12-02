@@ -68,14 +68,13 @@ export default function BookTabsBar() {
   const isHidden = !isHeaderVisible && !isSidebarOpen;
   const syncScroll = settings?.syncScroll === true;
 
-  const [viewportWidth, setViewportWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1280
-  );
+  const [viewportWidth, setViewportWidth] = useState(1280);
   const tabView = settings?.tabView || (viewportWidth < 900 ? 'tabbed' : 'columns');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => setViewportWidth(window.innerWidth);
+    onResize();
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
   }, []);

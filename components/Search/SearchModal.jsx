@@ -368,25 +368,8 @@ export default function SearchModal() {
   const [error, setError] = useState(null);
   const [offset, setOffset] = useState(0);
 
-  // Database selection state (Default: Pāḷi fts_tipitaka.db, or URL param l/lang/db)
-  const [selectedDb, setSelectedDb] = useState(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const urlDb = urlParams.get('l') || urlParams.get('lang') || urlParams.get('db');
-        if (urlDb) {
-          const resolved = resolveDbFromLangParam(urlDb, DEFAULT_FTS_DATABASES);
-          if (resolved) return resolved;
-        }
-        const saved = localStorage.getItem(SEARCH_PREFS_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.db) return parsed.db;
-        }
-      } catch {}
-    }
-    return 'fts_tipitaka.db';
-  });
+  // Database selection state (Default: Pāḷi fts_tipitaka.db; URL param / localStorage hydrated on mount)
+  const [selectedDb, setSelectedDb] = useState('fts_tipitaka.db');
   const [ftsDatabases, setFtsDatabases] = useState(DEFAULT_FTS_DATABASES);
   const isPaliDb = selectedDb === 'fts_tipitaka.db' || selectedDb === 'pali';
 

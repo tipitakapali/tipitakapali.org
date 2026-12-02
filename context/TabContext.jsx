@@ -525,7 +525,7 @@ export function TabProvider({ children }) {
   const [activeParaNum, setActiveParaNum] = useState(null);
   const [loadingBook, setLoadingBook] = useState(false);
   const [isSidebarOpen, setIsSidebarOpenRaw] = useState(false);
-  const [isTreePinned, setIsTreePinnedState] = useState(() => readStoredTreePinned());
+  const [isTreePinned, setIsTreePinnedState] = useState(false);
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isDictOpen, setIsDictOpen] = useState(false);
@@ -640,6 +640,12 @@ export function TabProvider({ children }) {
 
     if (window.innerWidth < 768) {
       setIsSidebarOpenRaw(false);
+    }
+
+    const storedPinned = readStoredTreePinned();
+    if (storedPinned) {
+      isTreePinnedRef.current = true;
+      setIsTreePinnedState(true);
     }
 
     try {

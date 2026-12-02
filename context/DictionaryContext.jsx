@@ -153,12 +153,7 @@ export function DictionaryProvider({ children }) {
   // Active expanded section target IDs (e.g. Set of targetIds like 'declension_buddha_1')
   const [expandedSections, setExpandedSections] = useState({});
 
-  const [isMobileScreen, setIsMobileScreen] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth < 768;
-    }
-    return false;
-  });
+  const [isMobileScreen, setIsMobileScreen] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

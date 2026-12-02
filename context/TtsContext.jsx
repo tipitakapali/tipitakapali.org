@@ -59,6 +59,7 @@ export function TtsProvider({ children }) {
   const [volume, setVolumeState] = useState(1);
   const [follow, setFollowState] = useState(true);
   const [isAdvancing, setIsAdvancing] = useState(false);
+  const [isSupported, setIsSupported] = useState(false);
 
   const itemsRef = useRef([]);
   const indexRef = useRef(0);
@@ -83,6 +84,7 @@ export function TtsProvider({ children }) {
   // Load persisted prefs once.
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    setIsSupported(isTtsSupported());
     try {
       const v = readJson(LS_KEYS.VOICES, {});
       const r = parseFloat(localStorage.getItem(LS_KEYS.RATE) ?? '1');
@@ -638,7 +640,7 @@ export function TtsProvider({ children }) {
   }, []);
 
   const value = {
-    isSupported: isTtsSupported(),
+    isSupported,
     isActive,
     isPlaying,
     isPaused,

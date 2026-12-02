@@ -312,9 +312,7 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
   }, [openBook, openAiChatTab, openSearchModal, updateUrlParams, params, initialRoute]);
 
   const isAiTab = activeTab?.type === 'ai_chat' || activeTab?.bookCode === 'ai_chat';
-  const [viewportWidth, setViewportWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
+  const [viewportWidth, setViewportWidth] = useState(1200);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => setViewportWidth(window.innerWidth);

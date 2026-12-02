@@ -8750,13 +8750,12 @@ export default function ReaderView({ ssrContent = null } = {}) {
   const driverBookCodeRef = useRef(null);
   const syncRafRef = useRef(null);
 
-  const [viewportWidth, setViewportWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1280
-  );
+  const [viewportWidth, setViewportWidth] = useState(1280);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => setViewportWidth(window.innerWidth);
+    onResize();
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
   }, []);
