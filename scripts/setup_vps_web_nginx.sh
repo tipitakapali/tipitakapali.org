@@ -13,6 +13,7 @@
 #   3. Direct zero-hop routing of /api/* (except /api/markdown) to Fastify :8400.
 #   4. Direct disk serving of /_next/static/ & /fonts/ with 1-year immutable cache.
 #   5. 301 canonical redirect of www.tipitakapali.org -> https://tipitakapali.org.
+#   6. Brotli (br) + gzip fallback compression with uncompressed upstream proxy.
 #
 # Usage:
 #   sudo bash scripts/setup_vps_web_nginx.sh [DOMAIN] [WEB_PORT] [API_PORT]
@@ -58,6 +59,13 @@ fi
 if ! command -v certbot >/dev/null 2>&1; then
   apt-get update -y
   apt-get install -y certbot python3-certbot-nginx
+fi
+
+if command -v apt-get >/dev/null 2>&1; then
+  if ! ls /etc/nginx/modules-enabled/*brotli* >/dev/null 2>&1; then
+    apt-get update -y || true
+    apt-get install -y libnginx-mod-http-brotli-filter libnginx-mod-http-brotli-static || true
+  fi
 fi
 
 echo ">>> [2/5] Installing Nginx http-level SSR cache zone config..."
@@ -111,6 +119,24 @@ fi
 
 if [ -f "${CERT_DIR}/fullchain.pem" ]; then
   echo ">>> [5/5] Writing production HTTPS + SSR cache Nginx config..."
+  HAS_BROTLI_FILTER=false
+  HAS_BROTLI_STATIC=false
+  if ls /etc/nginx/modules-enabled/*brotli-filter* >/dev/null 2>&1 || nginx -V 2>&1 | grep -qiE "ngx_brotli|brotli"; then
+    HAS_BROTLI_FILTER=true
+  fi
+  if ls /etc/nginx/modules-enabled/*brotli-static* >/dev/null 2>&1 || nginx -V 2>&1 | grep -qiE "ngx_brotli|brotli"; then
+    HAS_BROTLI_STATIC=true
+  fi
+
+  BROTLI_BLOCK=""
+  if [ "$HAS_BROTLI_FILTER" = true ]; then
+    BROTLI_STATIC_LINE=""
+    if [ "$HAS_BROTLI_STATIC" = true ]; then
+      BROTLI_STATIC_LINE="    brotli_static on;"$'\n'
+    fi
+    BROTLI_BLOCK=$'\n'"    brotli on;"$'\n'"${BROTLI_STATIC_LINE}    brotli_comp_level 5;"$'\n'"    brotli_min_length 256;"$'\n'"    brotli_types"$'\n'"        text/plain"$'\n'"        text/css"$'\n'"        text/xml"$'\n'"        text/markdown"$'\n'"        application/xml"$'\n'"        application/json"$'\n'"        application/ld+json"$'\n'"        application/javascript"$'\n'"        image/svg+xml;"
+  fi
+
   cat <<EOF > "$NGINX_CONF"
 # 1. HTTP -> HTTPS canonical redirect
 server {
@@ -168,7 +194,7 @@ server {
         application/json
         application/ld+json
         application/javascript
-        image/svg+xml;
+        image/svg+xml;${BROTLI_BLOCK}
 
     # Immutable Next.js build chunks & self-hosted Pāḷi fonts (365d NVMe + Edge cache,
     # safe regardless of /home/<user> 0750 permissions)
@@ -176,6 +202,7 @@ server {
         proxy_pass http://127.0.0.1:${WEB_PORT};
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
+        proxy_set_header Accept-Encoding "";
         proxy_set_header Connection "";
         access_log off;
 
@@ -209,6 +236,7 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Accept-Encoding "";
         proxy_set_header Connection "";
 
         proxy_cache tipitaka_ssr;
@@ -229,6 +257,7 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Accept-Encoding "";
         proxy_set_header Connection "";
         proxy_read_timeout 120s;
     }
@@ -242,6 +271,7 @@ server {
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_set_header Accept \$http_accept;
+        proxy_set_header Accept-Encoding "";
         proxy_set_header Connection "";
         proxy_read_timeout 60s;
 
@@ -256,6 +286,7 @@ server {
     }
 }
 EOF
+  find /var/cache/nginx/tipitaka_ssr -mindepth 1 -delete 2>/dev/null || true
   nginx -t && systemctl reload nginx
   echo "✓ Production HTTPS + NVMe SSR cache active for https://${DOMAIN}"
 else
