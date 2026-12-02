@@ -225,6 +225,25 @@ npm run build
 # e.g. pm2 restart all   (or systemctl restart tipitaka-api tipitaka-web)
 ```
 
+**VPS Network Tuning (One-Time): Enable TCP BBR**
+
+When serving directly from the VPS (without a CDN proxy), switching Linux's TCP congestion control from `cubic` to `bbr` (`fq` qdisc) significantly improves throughput on high-latency or lossy international links:
+
+```bash
+# Check current congestion control (cubic -> switch to bbr)
+sysctl net.ipv4.tcp_congestion_control
+
+# Enable BBR persistently (if bbr is missing, run: sudo modprobe tcp_bbr)
+sudo tee /etc/sysctl.d/99-bbr.conf <<'EOF'
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+EOF
+sudo sysctl --system
+
+# Verify: both should print fq and bbr
+sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc
+```
+
 **Cloudflare Dashboard Setup for VPS SSR & Markdown for Agents:**
 
 - Route `/book/*`, `/translation/*`, and `/sitemap*.xml` to your VPS Next.js SSR origin, with Cloudflare Cache Rules set to **Respect origin `Cache-Control`**.
