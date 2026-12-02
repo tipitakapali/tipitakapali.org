@@ -5,8 +5,8 @@
  *   - api.tipitakapali.org (Fastify + better-sqlite3 on :8400):
  *       2 cluster workers × 960 MB RSS cap (768 MB V8 heap) = 1.92 GB max
  *   - web.tipitakapali.org (Next.js standalone SSR on 127.0.0.1:3000):
- *       1 worker × 800 MB RSS cap (640 MB V8 heap) = 0.80 GB max
- *   - Combined worst-case RSS: ~2.72 GB, leaving ~1.28 GB free for
+ *       1 worker × 1000 MB RSS cap (640 MB V8 heap) = 1.00 GB max
+ *   - Combined worst-case RSS: ~2.92 GB, leaving ~1.08 GB free for
  *     Linux kernel SQLite page cache, Nginx SSR disk cache, and OS buffers.
  *
  * Usage (via scripts/deploy_vps_ssr.sh or manually after build):
@@ -73,7 +73,7 @@ module.exports = {
         NEXT_PUBLIC_PREFER_VPS_API: 'true',
         NEXT_TELEMETRY_DISABLED: '1',
       },
-      max_memory_restart: '800M',
+      max_memory_restart: '1000M',
       node_args: ['--max-old-space-size=640'],
       autorestart: true,
       watch: false,

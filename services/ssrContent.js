@@ -188,14 +188,15 @@ async function openReadOnlyDb(filename) {
       driver.type === 'better-sqlite3'
         ? new driver.Ctor(fullPath, { readonly: true })
         : new driver.Ctor(fullPath, { readOnly: true });
+    const cacheKb = filename === 'tipitaka.db' ? -2000 : -1000; // 2MB for tipitaka.db, 1MB per translation DB (~25MB total across 24 handles)
     try {
       if (driver.type === 'better-sqlite3') {
         db.pragma('query_only = ON');
         db.pragma('temp_store = MEMORY');
-        db.pragma('cache_size = -4000'); // ~4MB bounded SQLite page cache per DB handle
-        db.pragma('mmap_size = 33554432'); // 32MB mmap for sub-ms reads
+        db.pragma(`cache_size = ${cacheKb}`);
+        db.pragma('mmap_size = 0'); // Avoid 24 x 32MB per-process mmap RSS; rely on Linux OS page cache
       } else if (typeof db.exec === 'function') {
-        db.exec('PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -4000;');
+        db.exec(`PRAGMA query_only = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = ${cacheKb}; PRAGMA mmap_size = 0;`);
       }
     } catch (_) {}
     _dbHandles.set(filename, db);
