@@ -1696,18 +1696,36 @@ def _call_gemini_live_once(
         f".BidiGenerateContent?key={urllib.parse.quote(api_key, safe='')}"
     )
     user_json = json.dumps(payload, ensure_ascii=False)
+    live_system_prompt = (
+        system_prompt
+        + "\n\nCRITICAL LIVE-SESSION INSTRUCTION:\n"
+        "You MUST immediately call the `submit_alignments` tool with the complete `items` array for ALL input sentences. "
+        "Do NOT speak, explain, or read the JSON aloud — ONLY call `submit_alignments`."
+    )
     ws = _StdlibWebSocket.connect(host, 443, path, timeout=float(timeout))
     try:
         setup_msg = {
             "setup": {
                 "model": f"models/{model}",
                 "generationConfig": {
-                    "responseModalities": ["TEXT"],
+                    "responseModalities": ["AUDIO"],
                     "temperature": 0.1,
                 },
                 "systemInstruction": {
-                    "parts": [{"text": system_prompt}],
+                    "parts": [{"text": live_system_prompt}],
                 },
+                "tools": [
+                    {
+                        "functionDeclarations": [
+                            {
+                                "name": "submit_alignments",
+                                "description": "Submit the completed Pali-to-Translation phrase alignments for all input sentences.",
+                                "parameters": GEMINI_RESPONSE_SCHEMA,
+                            }
+                        ]
+                    }
+                ],
+                "outputAudioTranscription": {},
             }
         }
         ws.send_text(json.dumps(setup_msg, ensure_ascii=False))
@@ -1719,13 +1737,26 @@ def _call_gemini_live_once(
 
         client_msg = {
             "clientContent": {
-                "turns": [{"role": "user", "parts": [{"text": user_json}]}],
+                "turns": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            {
+                                "text": (
+                                    "Align all sentences below and submit the result ONLY by calling the "
+                                    "`submit_alignments` tool:\n" + user_json
+                                )
+                            }
+                        ],
+                    }
+                ],
                 "turnComplete": True,
             }
         }
         ws.send_text(json.dumps(client_msg, ensure_ascii=False))
 
         text_chunks: List[str] = []
+        transcript_chunks: List[str] = []
         usage: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
         while True:
             msg = json.loads(ws.recv_message())
@@ -1737,6 +1768,15 @@ def _call_gemini_live_once(
                 usage["completion_tokens"] = int(
                     um.get("responseTokenCount", um.get("candidatesTokenCount", usage["completion_tokens"])) or 0
                 )
+            tc = msg.get("toolCall")
+            if isinstance(tc, dict):
+                for fc in tc.get("functionCalls") or []:
+                    if isinstance(fc, dict) and fc.get("name") == "submit_alignments":
+                        args = fc.get("args")
+                        if isinstance(args, str):
+                            args = _parse_json_response(args)
+                        if isinstance(args, dict) and isinstance(args.get("items"), list):
+                            return args["items"], usage
             sc = msg.get("serverContent")
             if isinstance(sc, dict):
                 mt = sc.get("modelTurn")
@@ -1744,12 +1784,15 @@ def _call_gemini_live_once(
                     for part in mt.get("parts") or []:
                         if isinstance(part, dict) and isinstance(part.get("text"), str) and not part.get("thought"):
                             text_chunks.append(part["text"])
+                ot = sc.get("outputTranscription")
+                if isinstance(ot, dict) and isinstance(ot.get("text"), str):
+                    transcript_chunks.append(ot["text"])
                 if sc.get("turnComplete"):
                     break
 
-        raw_text = "".join(text_chunks).strip()
+        raw_text = "".join(text_chunks).strip() or "".join(transcript_chunks).strip()
         if not raw_text:
-            raise RuntimeError("Gemini Live API returned empty text response")
+            raise RuntimeError("Gemini Live API returned neither submit_alignments toolCall nor text")
         parsed = _parse_json_response(raw_text)
         items = parsed.get("items", []) if isinstance(parsed, dict) else []
         return (items if isinstance(items, list) else []), usage
@@ -3002,50 +3045,68 @@ def run_self_test() -> int:
             hdr.extend(struct.pack("!Q", len(data)))
         sock.sendall(bytes(hdr) + data)
 
-    def _mock_live_server() -> None:
-        ws_srv_live = _StdlibWebSocket(s_live_srv)
+    def _run_mock_live(reply_msg: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+        s_lcli, s_lsrv = socket.socketpair()
+
+        def _srv() -> None:
+            ws_srv_live = _StdlibWebSocket(s_lsrv)
+            try:
+                setup_req = json.loads(ws_srv_live.recv_message())
+                assert setup_req["setup"]["model"] == "models/gemini-4-live"
+                assert setup_req["setup"]["generationConfig"]["responseModalities"] == ["AUDIO"]
+                assert setup_req["setup"]["tools"][0]["functionDeclarations"][0]["name"] == "submit_alignments"
+                _srv_send_text(s_lsrv, json.dumps({"setupComplete": {}}))
+                client_req = json.loads(ws_srv_live.recv_message())
+                assert client_req["clientContent"]["turnComplete"] is True
+                _srv_send_text(s_lsrv, json.dumps(reply_msg))
+            finally:
+                s_lsrv.close()
+
+        _StdlibWebSocket.connect = classmethod(lambda cls, host, port, path, timeout=120.0: cls(s_lcli))
+        t = threading.Thread(target=_srv, daemon=True)
+        t.start()
         try:
-            setup_req = json.loads(ws_srv_live.recv_message())
-            assert setup_req["setup"]["model"] == "models/gemini-4-live"
-            _srv_send_text(s_live_srv, json.dumps({"setupComplete": {}}))
-            client_req = json.loads(ws_srv_live.recv_message())
-            assert client_req["clientContent"]["turnComplete"] is True
-            _srv_send_text(
-                s_live_srv,
-                json.dumps(
-                    {
-                        "serverContent": {
-                            "modelTurn": {
-                                "parts": [
-                                    {"text": "thinking...", "thought": True},
-                                    {"text": '{"items":[{"id":"p1","pairs":[["hello","tena"]]}]}'},
-                                ]
-                            },
-                            "turnComplete": True,
-                        },
-                        "usageMetadata": {"promptTokenCount": 12, "responseTokenCount": 8},
-                    }
-                ),
+            return _call_gemini_live_once(
+                api_key="test-key",
+                model="gemini-4-live",
+                payload=[{"id": "p1", "pali": "tena", "trans": "hello"}],
+                system_prompt="align",
+                timeout=10,
             )
         finally:
-            s_live_srv.close()
+            _StdlibWebSocket.connect = orig_connect
+            t.join(timeout=2)
 
-    _StdlibWebSocket.connect = classmethod(lambda cls, host, port, path, timeout=120.0: cls(s_live_cli))
-    t_srv = threading.Thread(target=_mock_live_server, daemon=True)
-    t_srv.start()
-    try:
-        live_items, live_usage = _call_gemini_live_once(
-            api_key="test-key",
-            model="gemini-4-live",
-            payload=[{"id": "p1", "pali": "tena", "trans": "hello"}],
-            system_prompt="align",
-            timeout=10,
-        )
-        assert live_items == [{"id": "p1", "pairs": [["hello", "tena"]]}]
-        assert live_usage == {"prompt_tokens": 12, "completion_tokens": 8}
-    finally:
-        _StdlibWebSocket.connect = orig_connect
-        t_srv.join(timeout=2)
+    # 9a. Primary toolCall path
+    live_items, live_usage = _run_mock_live(
+        {
+            "toolCall": {
+                "functionCalls": [
+                    {
+                        "id": "c1",
+                        "name": "submit_alignments",
+                        "args": {"items": [{"id": "p1", "pairs": [["hello", "tena"]]}]},
+                    }
+                ]
+            },
+            "usageMetadata": {"promptTokenCount": 12, "responseTokenCount": 8},
+        }
+    )
+    assert live_items == [{"id": "p1", "pairs": [["hello", "tena"]]}]
+    assert live_usage == {"prompt_tokens": 12, "completion_tokens": 8}
+
+    # 9b. outputTranscription fallback path
+    fb_items, fb_usage = _run_mock_live(
+        {
+            "serverContent": {
+                "outputTranscription": {"text": '{"items":[{"id":"p1","pairs":[["hello","tena"]]}]}'},
+                "turnComplete": True,
+            },
+            "usageMetadata": {"promptTokenCount": 15, "responseTokenCount": 9},
+        }
+    )
+    assert fb_items == [{"id": "p1", "pairs": [["hello", "tena"]]}]
+    assert fb_usage == {"prompt_tokens": 15, "completion_tokens": 9}
 
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
