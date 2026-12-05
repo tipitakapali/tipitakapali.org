@@ -3356,7 +3356,6 @@ export const ChapterBlock = memo(function ChapterBlock({
       setInlineNissaya(null);
       setNissayaFetchedKey('');
       nissayaFetchedKeyRef.current = '';
-      setEnhanceFeedback(null);
       return;
     }
     if (!html || !bookCode || (!isNearViewport && !isCurrentOrTarget)) return;
