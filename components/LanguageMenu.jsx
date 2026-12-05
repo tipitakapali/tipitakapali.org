@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Rows3,
   ListOrdered,
+  BookOpenText,
   Feather,
   SquareText,
   Columns2,
@@ -566,7 +567,9 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
   );
 
   const translationDisplayMode = settings.translationDisplayMode || 'stack';
-  const translationGranularity = settings.translationGranularity || 'sentence';
+  const translationGranularity = ['para', 'sentence', 'nissaya'].includes(settings.translationGranularity)
+    ? settings.translationGranularity
+    : 'sentence';
 
   const applyToggleTranslation = (tId, forceValue = null) => {
     const item = TRANSLATIONS.find((t) => t.id === tId);
@@ -932,7 +935,7 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                   <p className="text-[10.5px] text-[var(--text-muted)] mt-1 normal-case tracking-normal">
                     Show translation unit
                   </p>
-                  <div className="grid grid-cols-2 gap-2 mt-2">
+                  <div className="grid grid-cols-3 gap-2 mt-2">
                     <button
                       type="button"
                       onClick={() => updateSetting('translationGranularity', 'para')}
@@ -963,6 +966,22 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                       <span className="flex items-center justify-center gap-1 text-[11px] font-bold leading-tight text-center">
                         <ListOrdered size={14} className="shrink-0" />
                         <span>As Sentence</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateSetting('translationGranularity', 'nissaya')}
+                      aria-label="Show Inline Nissaya phrase-by-phrase alignment"
+                      title="At that time (tena samayena)..."
+                      className={`p-2 rounded-xl border transition flex items-center justify-center cursor-pointer ${
+                        translationGranularity === 'nissaya'
+                          ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
+                          : 'bg-[var(--bg-card)] border-[var(--border-color)] hover:border-gray-400 text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <span className="flex items-center justify-center gap-1 text-[11px] font-bold leading-tight text-center">
+                        <BookOpenText size={14} className="shrink-0" />
+                        <span>Inline Nissaya</span>
                       </span>
                     </button>
                   </div>

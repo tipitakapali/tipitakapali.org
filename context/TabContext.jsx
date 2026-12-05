@@ -8,6 +8,7 @@ import {
   isLocalDynamicHost,
   fetchMat,
   fetchMatJump,
+  fetchInlineNissaya,
   lookupBookInfo,
   fetchBookTocOnly,
 } from '../services/api';
@@ -457,14 +458,19 @@ export function resolveBundlePrefsFromSettings(settingsObj, extraLangCode = null
   if (normExtraCode && normExtraCode !== 'pali' && !langs.includes(normExtraCode)) {
     langs.push(normExtraCode);
   }
+  const granularity = settingsObj?.translationGranularity || 'sentence';
   const effectiveSentenceMode = Boolean(
-    settingsObj?.translationGranularity === 'sentence' && langs.length > 0
+    (granularity === 'sentence' || granularity === 'nissaya') && langs.length > 0
   );
   return {
     langs,
     sentences: effectiveSentenceMode,
     paliSentences: Boolean(effectiveSentenceMode && isPaliEnabled),
   };
+}
+
+export function shouldPrefetchInlineNissaya(settingsObj, langs = []) {
+  return Boolean(settingsObj?.translationGranularity === 'nissaya' && Array.isArray(langs) && langs.length > 0);
 }
 
 export function prefetchOpenBookAdjacentBundles({
@@ -1041,12 +1047,15 @@ export function TabProvider({ children }) {
 
     try {
       let chapHtml = null;
+      const prefs = resolveBundlePrefsFromSettings(settingsRef.current);
+      if (shouldPrefetchInlineNissaya(settingsRef.current, prefs.langs) && typeof fetchInlineNissaya === 'function') {
+        fetchInlineNissaya(cleanCode, chapterIdx, prefs.langs).catch(() => {});
+      }
       const useBundle =
         typeof isLocalDynamicHost === 'function' &&
         isLocalDynamicHost() &&
         typeof fetchChapterBundle === 'function';
       if (useBundle) {
-        const prefs = resolveBundlePrefsFromSettings(settingsRef.current);
         if (prefs.langs.length > 0) {
           const bundle = await fetchChapterBundle(cleanCode, chapterIdx, {
             includeHtml: true,
@@ -1793,6 +1802,17 @@ export function TabProvider({ children }) {
         const extraRaw = options.l || options.lang || options.db || currentUrlL || null;
         const extraNorm = extraRaw ? normalizeLangCode(extraRaw) : null;
         const openBookExtraLang = extraNorm && extraNorm !== 'pali' ? extraNorm : null;
+        const openBookPrefs = resolveBundlePrefsFromSettings(
+          settingsRef.current,
+          openBookExtraLang
+        );
+        if (
+          shouldPrefetchInlineNissaya(settingsRef.current, openBookPrefs.langs) &&
+          typeof fetchInlineNissaya === 'function' &&
+          (hasTargetChapter || (!rawParaNum && (options.targetParaIndex === undefined || options.targetParaIndex === null || options.targetParaIndex === '')))
+        ) {
+          fetchInlineNissaya(cleanCode, targetChapIdx ?? 0, openBookPrefs.langs).catch(() => {});
+        }
         const prefetchedBundleChapters = new Set();
         if (
           typeof isLocalDynamicHost === 'function' &&
@@ -1800,18 +1820,14 @@ export function TabProvider({ children }) {
           typeof fetchChapterBundle === 'function' &&
           (hasTargetChapter || (!rawParaNum && (options.targetParaIndex === undefined || options.targetParaIndex === null || options.targetParaIndex === '')))
         ) {
-          const prefs = resolveBundlePrefsFromSettings(
-            settingsRef.current,
-            openBookExtraLang
-          );
-          if (prefs.langs.length > 0) {
+          if (openBookPrefs.langs.length > 0) {
             const preIdx = targetChapIdx ?? 0;
             prefetchedBundleChapters.add(preIdx);
             fetchChapterBundle(cleanCode, preIdx, {
               includeHtml: false,
-              langs: prefs.langs,
-              sentences: prefs.sentences,
-              paliSentences: prefs.paliSentences,
+              langs: openBookPrefs.langs,
+              sentences: openBookPrefs.sentences,
+              paliSentences: openBookPrefs.paliSentences,
               links: false,
             }).catch(() => {});
           }
@@ -2676,6 +2692,10 @@ export function TabProvider({ children }) {
 
       loadChapter(activeCode, chapterIdx);
       bufferAdjacentChapters(activeCode, chapterIdx);
+      const activePrefs = resolveBundlePrefsFromSettings(settingsRef.current);
+      if (shouldPrefetchInlineNissaya(settingsRef.current, activePrefs.langs) && typeof fetchInlineNissaya === 'function') {
+        fetchInlineNissaya(activeCode, chapterIdx, activePrefs.langs).catch(() => {});
+      }
       setSearchHighlight(null);
       updateUrlParams({ book: activeCode, chapter: chapterIdx + 1, q: null, search: null });
     },

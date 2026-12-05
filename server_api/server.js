@@ -19,6 +19,7 @@ const {
   tryParseGuid,
 } = require('./tipitakaCoreHelper');
 const { BoldLinkedEngine } = require('./boldLinkedEngine');
+const { InlineNissayaEngine } = require('./inlineNissayaEngine');
 const { createMarkdownEngine } = require('./markdownEngine');
 
 // Keep the same internal port used by the existing api.tipitakapali.org reverse proxy.
@@ -259,6 +260,14 @@ const boldLinkedEngine = new BoldLinkedEngine({
   dbDir: path.dirname(DB_PATH),
   getPaliSentDb: () => (getPaliSentencesDb() ? paliSentDb : null),
   translationEngine,
+});
+
+const inlineNissayaEngine = new InlineNissayaEngine({
+  dbDir: path.dirname(DB_PATH),
+  dbTipitaka: db,
+  getPaliSentDb: () => (getPaliSentencesDb() ? paliSentDb : null),
+  translationEngine,
+  resolveDbPath,
 });
 
 // Clean top-level Tipiṭaka root if present
@@ -1357,6 +1366,57 @@ async function main() {
     return translationEngine.getGuidTranslation(guid, requestedLangs);
   });
 
+  // Inline Nissaya DB coverage & AI configuration status
+  fastify.get('/api/inline-nissaya/status', async (req, reply) => {
+    reply.header('Cache-Control', 'no-cache');
+    return inlineNissayaEngine.getDbStats();
+  });
+
+  // Inline Nissaya phrase-aligned glosses per chapter (reads AI-aligned packs from inline_nissaya.db)
+  fastify.get('/api/book/:code/chapter/:chapterIndex/inline-nissaya', async (req, reply) => {
+    reply.header('Cache-Control', 'no-cache');
+    const chapIdx = parseInt(req.params.chapterIndex, 10);
+    if (isNaN(chapIdx) || chapIdx < 0) {
+      reply.code(400);
+      return { error: `Invalid chapter index '${req.params.chapterIndex}'` };
+    }
+    const langsParam = String(req.query.langs || req.query.lang || 'en').trim();
+    const requestedLangs =
+      langsParam === 'all'
+        ? translationEngine.getAvailableLanguages().map((l) => l.code)
+        : langsParam.split(',').map((s) => s.trim()).filter(Boolean);
+
+    return inlineNissayaEngine.getChapterInlineNissaya(req.params.code, chapIdx, requestedLangs);
+  });
+
+  // On-demand AI phrase-alignment (saves validated results to server_api/db/inline_nissaya.db)
+  fastify.post('/api/book/:code/chapter/:chapterIndex/inline-nissaya/enhance', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const chapIdx = parseInt(req.params.chapterIndex, 10);
+    if (isNaN(chapIdx) || chapIdx < 0) {
+      reply.code(400);
+      return { error: `Invalid chapter index '${req.params.chapterIndex}'` };
+    }
+    const body = req.body || {};
+    try {
+      return await inlineNissayaEngine.enhanceChapterInlineNissaya(req.params.code, chapIdx, {
+        lang: body.lang || 'en',
+        paraStart: body.paraStart,
+        paraEnd: body.paraEnd,
+        provider: body.provider,
+        apiKey: body.apiKey,
+        model: body.model,
+        batchSize: body.batchSize,
+        force: Boolean(body.force),
+        onlyMissing: body.onlyMissing !== undefined ? Boolean(body.onlyMissing) : !body.force,
+      });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      reply.code(status);
+      return { error: err.message };
+    }
+  });
+
 // Helper to detect prefix/contains substring search (indicated by leading *)
 function checkIsContainsSearch(cleanText) {
   if (!cleanText) return false;
@@ -1953,6 +2013,9 @@ function buildSearchSql({ ftsQuery, isContains = false, containsTerms = [], mat,
       }
       if (dictEngine && typeof dictEngine.closeDatabases === 'function') {
         dictEngine.closeDatabases();
+      }
+      if (inlineNissayaEngine && typeof inlineNissayaEngine.close === 'function') {
+        inlineNissayaEngine.close();
       }
       closeLogDb();
       closeReaderSubmissionsDb();

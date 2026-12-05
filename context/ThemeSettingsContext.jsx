@@ -139,7 +139,7 @@ const DEFAULT_SETTINGS = {
   },
   translationOrder: [...DEFAULT_TRANSLATION_ORDER],
   translationDisplayMode: 'stack', // 'stack' (Vertical) | 'side' (Pali left) | 'side_rev' (Translation left)
-  translationGranularity: 'sentence', // 'para' (paragraph) | 'sentence' (sentence lines)
+  translationGranularity: 'sentence', // 'para' (paragraph) | 'sentence' (sentence lines) | 'nissaya' (inline nissaya)
   translationColors: {},
   showTranslationBorders: false,
   translationFontSize: null, // null = same size as Pāḷi (fontSize)
@@ -191,7 +191,7 @@ export function ThemeSettingsProvider({ children }) {
           if (!['stack', 'side', 'side_rev'].includes(merged.translationDisplayMode)) {
             merged.translationDisplayMode = 'stack';
           }
-          if (!['para', 'sentence'].includes(merged.translationGranularity)) {
+          if (!['para', 'sentence', 'nissaya'].includes(merged.translationGranularity)) {
             merged.translationGranularity = 'sentence';
           }
           merged.translationColors =
@@ -275,7 +275,10 @@ export function ThemeSettingsProvider({ children }) {
       preLoadOverridesRef.current.push({ key, value });
     }
     setSettingsState((prev) => {
-      const finalVal = typeof value === 'function' ? value(prev[key], prev) : value;
+      let finalVal = typeof value === 'function' ? value(prev[key], prev) : value;
+      if (key === 'translationGranularity' && !['para', 'sentence', 'nissaya'].includes(finalVal)) {
+        finalVal = 'sentence';
+      }
       if (finalVal === prev[key]) return prev;
       const updated = { ...prev, [key]: finalVal };
       if (key === 'openMatInNewWindow') {
@@ -301,6 +304,12 @@ export function ThemeSettingsProvider({ children }) {
   const updateSettings = (newObj) => {
     setSettingsState((prev) => {
       const sanitized = { ...newObj };
+      if (
+        'translationGranularity' in sanitized &&
+        !['para', 'sentence', 'nissaya'].includes(sanitized.translationGranularity)
+      ) {
+        sanitized.translationGranularity = 'sentence';
+      }
       if ('openMatInNewWindow' in sanitized) {
         sanitized.openMatInNewWindowExplicit = true;
       }

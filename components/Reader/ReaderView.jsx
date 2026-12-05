@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, memo } from 'react';
-import { Bookmark, BookmarkCheck, History, X, Columns } from 'lucide-react';
+import { Bookmark, BookmarkCheck, History, X, Columns, Sparkles, Loader2 } from 'lucide-react';
 import WelcomeView from './WelcomeView';
 import MeditationLoader from './MeditationLoader';
 import BookTocView from './BookTocView';
@@ -18,6 +18,9 @@ import {
   fetchPaliSentences,
   fetchChapterLinks,
   fetchChapterBundle,
+  fetchInlineNissaya,
+  getCachedInlineNissaya,
+  enhanceInlineNissaya,
   isLocalDynamicHost,
   getCachedChapterTranslations,
   getCachedPaliSentences,
@@ -1069,6 +1072,36 @@ function formatTranslationContent(text, lang) {
   return formatInlineTags(text);
 }
 
+export function formatInlineNissayaHtml(pairs, paliScript = 'roman') {
+  if (!Array.isArray(pairs) || pairs.length === 0) return '';
+  return pairs
+    .map((pair) => {
+      if (!Array.isArray(pair)) return '';
+      const rawTarget = String(pair[0] ?? '').trim();
+      const rawPali = String(pair[1] ?? '').trim();
+      if (!rawTarget && !rawPali) return '';
+      if (!rawPali) {
+        return `<span class="reader-inissaya-pair"><span class="reader-inissaya-target">${escapeHtml(rawTarget)}</span></span>`;
+      }
+      const m = rawTarget.match(/^(.*?)([,.;:!?…—–'"’”।॥၊။，。！？；：、]+)$/);
+      const hasLead = Boolean(m && m[1].trim().length > 0);
+      const targetBody = hasLead ? m[1].trimEnd() : rawTarget;
+      const trailingPunct = hasLead ? m[2] : '';
+      const convertedPali =
+        paliScript && paliScript !== 'roman'
+          ? convertPaliScript(rawPali, paliScript) || rawPali
+          : rawPali;
+      const targetHtml = targetBody
+        ? `<span class="reader-inissaya-target">${escapeHtml(targetBody)}</span> `
+        : '';
+      const paliHtml = `<span class="reader-inissaya-pali">(<span class="reader-inissaya-pali-text" lang="pi" data-pali-raw="${escapeHtml(rawPali)}">${escapeHtml(convertedPali)}</span>)</span>`;
+      const punctHtml = trailingPunct ? escapeHtml(trailingPunct) : '';
+      return `<span class="reader-inissaya-pair">${targetHtml}${paliHtml}${punctHtml}</span>`;
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
 export function getSentenceDisplayFlags({
   sentenceMode = false,
   hasActiveTrans = false,
@@ -1286,9 +1319,25 @@ export function injectTranslationsIntoHtml(
   sentenceMode = false,
   transSentences = null,
   theme = 'classic',
-  linkOptions = null
+  linkOptions = null,
+  inlineNissaya = null
 ) {
   if (!html) return html;
+
+  const isNissayaMode = Boolean(
+    sentenceMode === 'nissaya' ||
+      linkOptions?.nissayaMode ||
+      inlineNissaya ||
+      linkOptions?.inlineNissaya
+  );
+  const rawNissaya = inlineNissaya || linkOptions?.inlineNissaya || null;
+  const nissayaLangs =
+    rawNissaya && typeof rawNissaya === 'object'
+      ? rawNissaya.langs && typeof rawNissaya.langs === 'object'
+        ? rawNissaya.langs
+        : rawNissaya
+      : null;
+  const resolvedSentenceMode = sentenceMode === 'nissaya' ? true : Boolean(sentenceMode);
 
   const transLayers = orderedLayers.filter((l) => l.type === 'trans');
   const transSlotByKey = new Map();
@@ -1328,7 +1377,7 @@ export function injectTranslationsIntoHtml(
     showSentenceNumbers,
     isSideActive,
   } = getSentenceDisplayFlags({
-    sentenceMode,
+    sentenceMode: resolvedSentenceMode,
     hasActiveTrans: hasTranslations,
     isPaliEnabled,
     orderedLayers,
@@ -1487,7 +1536,13 @@ export function injectTranslationsIntoHtml(
         const sentArr =
           effectiveSentenceMode && transSentences ? transSentences[layer.lang]?.[pIndex] : null;
         const hasSentArr = Array.isArray(sentArr) && sentArr.length > 0;
-        if ((trans && trans.trim()) || hasSentArr) {
+        const nissayaSentArr =
+          effectiveSentenceMode && isNissayaMode && nissayaLangs
+            ? nissayaLangs[layer.lang]?.paragraphs?.[pIndex] ??
+              nissayaLangs[layer.lang]?.paragraphs?.[Number(pIndex)]
+            : null;
+        const hasNissayaArr = Array.isArray(nissayaSentArr) && nissayaSentArr.length > 0;
+        if ((trans && trans.trim()) || hasSentArr || hasNissayaArr) {
           transCount++;
           // Task 2: Highlight translation text ONLY if search was specifically in this translation database/language
           const searchLang = getSearchHighlightLang(searchHighlight);
@@ -1502,12 +1557,41 @@ export function injectTranslationsIntoHtml(
           // Kept structured for paired 1-vs-1 rows; classic blocks join them.
           // Single-sentence paras render unchanged (identical to paragraph mode).
           let sentItems = null;
+          const nissayaByLine = new Map();
+          if (hasNissayaArr) {
+            for (const nItem of nissayaSentArr) {
+              if (nItem && typeof nItem === 'object' && nItem.line !== undefined && nItem.line !== null) {
+                nissayaByLine.set(String(nItem.line), nItem);
+              }
+            }
+          }
           if (hasSentArr) {
             const built = [];
-            for (const s of sentArr) {
+            for (let sIdx = 0; sIdx < sentArr.length; sIdx++) {
+              const s = sentArr[sIdx];
+              const lineKey = String(s?.line_id ?? '');
+              const nItem =
+                (lineKey && nissayaByLine.get(lineKey)) ||
+                (hasNissayaArr && nissayaSentArr.length === sentArr.length ? nissayaSentArr[sIdx] : null);
+              if (nItem && Array.isArray(nItem.pairs) && nItem.pairs.length > 0) {
+                const nHtml = formatInlineNissayaHtml(nItem.pairs, linkScript);
+                if (nHtml) {
+                  built.push({ line: lineKey || String(nItem.line ?? ''), html: highlightTrans(nHtml) });
+                  continue;
+                }
+              }
               const t = formatTranslationContent(String(s?.translation || '').trim(), layer.lang);
               if (!t) continue;
-              built.push({ line: String(s?.line_id ?? ''), html: highlightTrans(t) });
+              built.push({ line: lineKey, html: highlightTrans(t) });
+            }
+            if (built.length > 0) sentItems = built;
+          } else if (hasNissayaArr) {
+            const built = [];
+            for (const nItem of nissayaSentArr) {
+              if (!nItem || !Array.isArray(nItem.pairs) || nItem.pairs.length === 0) continue;
+              const nHtml = formatInlineNissayaHtml(nItem.pairs, linkScript);
+              if (!nHtml) continue;
+              built.push({ line: String(nItem.line ?? ''), html: highlightTrans(nHtml) });
             }
             if (built.length > 0) sentItems = built;
           }
@@ -2473,6 +2557,8 @@ const ChapterChunk = memo(function ChapterChunk({
   transSentences,
   showBookLinks,
   chapterLinks,
+  nissayaMode = false,
+  inlineNissaya = null,
   theme,
 }) {
   const nodeRef = useRef(null);
@@ -2537,6 +2623,8 @@ const ChapterChunk = memo(function ChapterChunk({
           paliScript,
           bookCode,
           chapterIndex,
+          nissayaMode,
+          inlineNissaya,
         }
       );
     }
@@ -2563,6 +2651,8 @@ const ChapterChunk = memo(function ChapterChunk({
     transSentences,
     showBookLinks,
     chapterLinks,
+    nissayaMode,
+    inlineNissaya,
     theme,
     bookCode,
     chapterIndex,
@@ -2642,6 +2732,7 @@ export const ChapterBlock = memo(function ChapterBlock({
   translationDisplayMode = 'stack',
   translationColors = {},
   sentenceMode = false,
+  nissayaMode = false,
   showBookLinks = true,
   isParallelSyncActive = false,
   onLinksLoaded = null,
@@ -2650,6 +2741,9 @@ export const ChapterBlock = memo(function ChapterBlock({
   const blockRef = useRef(null);
   const activeLangsKey = activeLangs.join(',');
   const hasActiveTrans = activeLangs.length > 0;
+  const isOfflineApp =
+    process.env.NEXT_PUBLIC_OFFLINE_APP === 'true' ||
+    (typeof window !== 'undefined' && Boolean(window.flutter_inappwebview?.callHandler));
   const { effectiveSentenceMode, showSentenceNumbers } = getSentenceDisplayFlags({
     sentenceMode,
     hasActiveTrans,
@@ -2657,7 +2751,9 @@ export const ChapterBlock = memo(function ChapterBlock({
     orderedLayers,
     translationDisplayMode,
   });
+  const effectiveNissayaMode = Boolean(nissayaMode && effectiveSentenceMode);
   const activeLangsKeyWithMode = activeLangsKey ? `${activeLangsKey}:${effectiveSentenceMode ? 'sent' : 'para'}` : '';
+  const nissayaLangsKey = activeLangsKey && effectiveNissayaMode ? `${activeLangsKey}:nissaya` : '';
 
   const initialLangsToFetch = activeLangsKey ? activeLangsKey.split(',').filter(Boolean) : [];
   const initialCachedTrans =
@@ -2679,6 +2775,10 @@ export const ChapterBlock = memo(function ChapterBlock({
     (showBookLinks || isParallelSyncActive) && html && bookCode && typeof getCachedChapterLinks === 'function'
       ? getCachedChapterLinks(bookCode, chapter.chapter_index)
       : null;
+  const initialCachedNissaya =
+    effectiveNissayaMode && html && bookCode && initialLangsToFetch.length > 0 && typeof getCachedInlineNissaya === 'function'
+      ? getCachedInlineNissaya(bookCode, chapter.chapter_index, initialLangsToFetch)
+      : null;
 
   const [translations, setTranslations] = React.useState(() => initialCachedTrans?.translations || {});
   const [transSentences, setTransSentences] = React.useState(() =>
@@ -2688,6 +2788,12 @@ export const ChapterBlock = memo(function ChapterBlock({
     extractPaliChapMap(initialCachedPaliSent, chapter.chapter_index)
   );
   const [chapterLinks, setChapterLinks] = React.useState(() => initialCachedLinks || null);
+  const [inlineNissaya, setInlineNissaya] = React.useState(() => initialCachedNissaya?.langs || null);
+  const [nissayaFetchedKey, setNissayaFetchedKey] = React.useState(() =>
+    initialCachedNissaya ? nissayaLangsKey : null
+  );
+  const [isEnhancingNissaya, setIsEnhancingNissaya] = React.useState(false);
+  const [enhanceFeedback, setEnhanceFeedback] = React.useState(null);
   const [isTransLoading, setIsTransLoading] = React.useState(false);
   const [isPaliSentLoading, setIsPaliSentLoading] = React.useState(false);
   const [transFetchedKey, setTransFetchedKey] = React.useState(() =>
@@ -2700,6 +2806,8 @@ export const ChapterBlock = memo(function ChapterBlock({
 
   const transFetchedKeyRef = useRef(transFetchedKey);
   transFetchedKeyRef.current = transFetchedKey;
+  const nissayaFetchedKeyRef = useRef(nissayaFetchedKey);
+  nissayaFetchedKeyRef.current = nissayaFetchedKey;
   const paliSentFetchedRef = useRef(paliSentFetched);
   paliSentFetchedRef.current = paliSentFetched;
   const linksNotifiedKeyRef = useRef('');
@@ -2730,6 +2838,17 @@ export const ChapterBlock = memo(function ChapterBlock({
       ? getCachedPaliSentences(bookCode, chapter.chapter_index)
       : null;
 
+  const renderSyncNissaya =
+    effectiveNissayaMode &&
+    hasActiveTrans &&
+    html &&
+    bookCode &&
+    (isNearViewport || isCurrentOrTarget) &&
+    nissayaFetchedKey !== nissayaLangsKey &&
+    typeof getCachedInlineNissaya === 'function'
+      ? getCachedInlineNissaya(bookCode, chapter.chapter_index, activeLangs)
+      : null;
+
   const effectiveTranslations = renderSyncTrans
     ? renderSyncTrans.translations || translations
     : translations;
@@ -2741,6 +2860,9 @@ export const ChapterBlock = memo(function ChapterBlock({
   const effectivePaliSentMap = renderSyncPaliSent
     ? extractPaliChapMap(renderSyncPaliSent, chapter.chapter_index)
     : paliSentMap;
+  const effectiveInlineNissaya = effectiveNissayaMode
+    ? renderSyncNissaya?.langs || inlineNissaya
+    : null;
 
   // Split huge chapters (>50 paragraphs) into 30-paragraph chunks so opening a
   // giant commentary like vin01a.att only transforms & mounts nearby chunks.
@@ -2770,6 +2892,8 @@ export const ChapterBlock = memo(function ChapterBlock({
       paliScript,
       isPaliEnabled,
       effectiveSentenceMode,
+      effectiveNissayaMode,
+      inlineNissaya: effectiveInlineNissaya,
       showSentenceNumbers,
       translationDisplayMode,
       orderedLayers,
@@ -2786,6 +2910,8 @@ export const ChapterBlock = memo(function ChapterBlock({
       paliScript,
       isPaliEnabled,
       effectiveSentenceMode,
+      effectiveNissayaMode,
+      effectiveInlineNissaya,
       showSentenceNumbers,
       translationDisplayMode,
       orderedLayers,
@@ -3226,6 +3352,159 @@ export const ChapterBlock = memo(function ChapterBlock({
       cancelled = true;
     };
   }, [canUseBundle, effectiveSentenceMode, isPaliEnabled, html, bookCode, chapter.chapter_index]);
+
+  // Inline Nissaya phrase-by-phrase alignment loader (independent & graceful fallback)
+  useEffect(() => {
+    if (!effectiveNissayaMode || !hasActiveTrans) {
+      setInlineNissaya(null);
+      setNissayaFetchedKey('');
+      nissayaFetchedKeyRef.current = '';
+      setEnhanceFeedback(null);
+      return;
+    }
+    if (!html || !bookCode || (!isNearViewport && !isCurrentOrTarget)) return;
+
+    const langsToFetch = activeLangsKey ? activeLangsKey.split(',').filter(Boolean) : [];
+    if (langsToFetch.length === 0) return;
+
+    const syncCached =
+      typeof getCachedInlineNissaya === 'function'
+        ? getCachedInlineNissaya(bookCode, chapter.chapter_index, langsToFetch)
+        : null;
+    if (syncCached) {
+      setInlineNissaya(syncCached.langs || {});
+      setNissayaFetchedKey(nissayaLangsKey);
+      nissayaFetchedKeyRef.current = nissayaLangsKey;
+      return;
+    }
+
+    if (nissayaFetchedKeyRef.current === nissayaLangsKey) return;
+    if (typeof fetchInlineNissaya !== 'function') {
+      setNissayaFetchedKey(nissayaLangsKey);
+      nissayaFetchedKeyRef.current = nissayaLangsKey;
+      return;
+    }
+
+    let cancelled = false;
+    fetchInlineNissaya(bookCode, chapter.chapter_index, langsToFetch)
+      .then((data) => {
+        if (cancelled) return;
+        setInlineNissaya(data?.langs || {});
+        setNissayaFetchedKey(nissayaLangsKey);
+        nissayaFetchedKeyRef.current = nissayaLangsKey;
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInlineNissaya({});
+          setNissayaFetchedKey(nissayaLangsKey);
+          nissayaFetchedKeyRef.current = nissayaLangsKey;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    effectiveNissayaMode,
+    hasActiveTrans,
+    html,
+    bookCode,
+    chapter.chapter_index,
+    activeLangsKey,
+    nissayaLangsKey,
+    isNearViewport,
+    isCurrentOrTarget,
+  ]);
+
+  const hasAiAlignedNissaya = Boolean(
+    effectiveInlineNissaya &&
+      activeLangs.some((lang) => {
+        const entry = effectiveInlineNissaya?.[lang];
+        return entry?.source === 'ai' && Object.keys(entry?.paragraphs || {}).length > 0;
+      })
+  );
+  const hasCanonicalNissayaOnly = Boolean(
+    activeLangs.length > 0 &&
+      activeLangs.every((lang) => lang === 'my_nissaya' || effectiveInlineNissaya?.[lang]?.source === 'prebuilt')
+  );
+  const hasAnyUnalignedLang = Boolean(
+    activeLangs.some((lang) => {
+      if (lang === 'my_nissaya') return false;
+      const entry = effectiveInlineNissaya?.[lang];
+      return !entry || entry.source === 'unaligned' || Object.keys(entry.paragraphs || {}).length === 0;
+    })
+  );
+
+  const handleAiEnhanceNissaya = useCallback(async (forceRealign = false) => {
+    if (isOfflineApp || isEnhancingNissaya || !bookCode || !hasActiveTrans) return;
+    if (typeof enhanceInlineNissaya !== 'function') return;
+    const enhanceTargets = activeLangs.filter((l) => l && l !== 'my_nissaya');
+    const targetLangs = enhanceTargets.length > 0 ? enhanceTargets : activeLangs.slice(0, 1);
+    if (targetLangs.length === 0) return;
+
+    setIsEnhancingNissaya(true);
+    setEnhanceFeedback(null);
+    let totalAlignedNow = 0;
+    let totalSentsNow = 0;
+    try {
+      for (const targetLang of targetLangs) {
+        const res = await enhanceInlineNissaya(bookCode, chapter.chapter_index, targetLang, {
+          force: forceRealign,
+        });
+        if (res && typeof res === 'object') {
+          const resLang = res.lang || targetLang;
+          totalAlignedNow += Number(res.stats?.aiValidated || 0);
+          totalSentsNow += Number(res.stats?.totalSentences || 0);
+          setInlineNissaya((prev) => {
+            const base = prev || {};
+            const prevLang = base[resLang] || {};
+            return {
+              ...base,
+              [resLang]: {
+                ...prevLang,
+                source: res.source || 'ai',
+                aligned: res.aligned !== undefined ? Boolean(res.aligned) : true,
+                coverage: res.stats?.coverage ?? prevLang.coverage,
+                alignedSentences: res.stats?.aiValidated ?? prevLang.alignedSentences,
+                totalSentences: res.stats?.totalSentences ?? prevLang.totalSentences,
+                model: res.stats?.model ?? prevLang.model,
+                paragraphs: {
+                  ...(prevLang.paragraphs || {}),
+                  ...(res.paragraphs || {}),
+                },
+              },
+            };
+          });
+        }
+      }
+      if (totalAlignedNow > 0) {
+        setEnhanceFeedback({
+          type: 'info',
+          message: `Aligned ${totalAlignedNow}${totalSentsNow > 0 ? `/${totalSentsNow}` : ''} sentences with AI and saved to inline_nissaya.db.`,
+        });
+      }
+    } catch (err) {
+      const msg = String(err?.message || '').trim();
+      const isNoKey =
+        err?.status === 400 ||
+        /api\s*key|no key|missing.*key|configure.*key/i.test(msg);
+      setEnhanceFeedback({
+        type: 'error',
+        message: isNoKey
+          ? msg || 'No AI API key configured. Add a Gemini, OpenRouter, or OpenAI key in Ani AI Settings to align this chapter.'
+          : msg || 'AI alignment failed. Please try again.',
+      });
+    } finally {
+      setIsEnhancingNissaya(false);
+    }
+  }, [
+    isOfflineApp,
+    isEnhancingNissaya,
+    bookCode,
+    chapter.chapter_index,
+    hasActiveTrans,
+    activeLangs,
+  ]);
 
   const transFetchPending =
     !renderSyncTrans && (isTransLoading || transFetchedKey !== activeLangsKeyWithMode);
@@ -3719,6 +3998,80 @@ export const ChapterBlock = memo(function ChapterBlock({
         data-trans-settled={isTransSettledNow ? '1' : undefined}
         className="chapter-content-block"
       >
+        {effectiveNissayaMode && hasActiveTrans && (
+          <div className="reader-inissaya-bar" role="region" aria-label="Inline Nissaya controls">
+            <div className="reader-inissaya-bar-main">
+              <span
+                className={`reader-inissaya-badge ${
+                  hasAiAlignedNissaya || hasCanonicalNissayaOnly ? 'is-ai' : 'is-unaligned'
+                }`}
+              >
+                <Sparkles size={12} className="shrink-0" />
+                <span>
+                  {hasAiAlignedNissaya
+                    ? 'Inline Nissaya · AI Aligned'
+                    : hasCanonicalNissayaOnly
+                    ? 'Inline Nissaya · Canonical Nissaya'
+                    : 'Inline Nissaya · Not Yet Aligned'}
+                </span>
+              </span>
+              {!isOfflineApp && !hasCanonicalNissayaOnly && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAiEnhanceNissaya(!hasAnyUnalignedLang);
+                  }}
+                  disabled={isEnhancingNissaya}
+                  className="reader-inissaya-enhance-btn"
+                  title={
+                    hasAnyUnalignedLang
+                      ? 'Align this chapter with AI and save to inline_nissaya.db'
+                      : 'Re-align this chapter with AI and update inline_nissaya.db'
+                  }
+                >
+                  {isEnhancingNissaya ? (
+                    <>
+                      <Loader2 size={12} className="reader-inissaya-spinner animate-spin shrink-0" />
+                      <span>Aligning with AI…</span>
+                    </>
+                  ) : hasAnyUnalignedLang ? (
+                    <>
+                      <Sparkles size={12} className="shrink-0" />
+                      <span>Align Chapter with AI</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={12} className="shrink-0" />
+                      <span>Re-align with AI</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            {enhanceFeedback?.message && (
+              <div
+                className={`reader-inissaya-feedback ${
+                  enhanceFeedback.type === 'error' ? 'is-error' : 'is-info'
+                }`}
+                role="status"
+              >
+                <span>{enhanceFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEnhanceFeedback(null);
+                  }}
+                  className="reader-inissaya-feedback-close"
+                  aria-label="Dismiss message"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {chunks.map((chunk) => {
           const isMounted = !isChunked || forcedMountedChunks.has(chunk.index) || observerMountedChunks.has(chunk.index);
           const measuredH = chunkHeightsRef.current.get(chunk.index) || 0;
@@ -3757,6 +4110,8 @@ export const ChapterBlock = memo(function ChapterBlock({
               transSentences={effectiveTransSentences}
               showBookLinks={showBookLinks}
               chapterLinks={chapterLinks}
+              nissayaMode={effectiveNissayaMode}
+              inlineNissaya={effectiveInlineNissaya}
               theme={theme}
             />
           );
@@ -4035,8 +4390,24 @@ function extractWordDelimiter(text, safeOffset) {
   return { word, start, end };
 }
 
+export function resolveClickTransContext(node, targetEl = null) {
+  const inissayaPaliEl =
+    node?.parentElement?.closest?.('.reader-inissaya-pali-text') ||
+    targetEl?.closest?.('.reader-inissaya-pali-text') ||
+    null;
+  const transBlock =
+    node?.parentElement?.closest?.('[data-trans-lang]') ||
+    targetEl?.closest?.('[data-trans-lang]') ||
+    null;
+  const transLang = inissayaPaliEl
+    ? 'pi'
+    : transBlock?.getAttribute('data-trans-lang') ||
+      (node?.parentElement?.closest?.('p[data-pindex]') ? 'pali' : 'pali');
+  return { inissayaPaliEl, transBlock, transLang };
+}
+
 // Extract word and boundaries at offset inside a text string (supports CJK, Myanmar, Indic, Latin)
-function extractWordAtOffset(text, offset, lang = 'en') {
+export function extractWordAtOffset(text, offset, lang = 'en') {
   if (!text || offset < 0 || offset > text.length) return null;
   const safeOffset = Math.min(offset, Math.max(0, text.length - 1));
 
@@ -4760,6 +5131,7 @@ const ReaderPane = memo(function ReaderPane({
   activeLangs,
   isPaliEnabled,
   sentenceMode,
+  nissayaMode = false,
   hasTransLayers,
   pulseAnimation,
   openDictionary,
@@ -7716,8 +8088,7 @@ const ReaderPane = memo(function ReaderPane({
 
       if (node && node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent || '';
-        const transBlock = node.parentElement?.closest('[data-trans-lang]') || e.target.closest('[data-trans-lang]');
-        const transLang = transBlock?.getAttribute('data-trans-lang') || (node.parentElement?.closest('p[data-pindex]') ? 'pali' : 'pali');
+        const { transBlock, transLang } = resolveClickTransContext(node, e.target);
 
         const extracted = extractWordAtOffset(text, offset, transLang);
         if (extracted) {
@@ -7845,8 +8216,7 @@ const ReaderPane = memo(function ReaderPane({
       }
 
       if (node && activeTab?.bookCode) {
-        const transBlock = node.parentElement?.closest?.('[data-trans-lang]') || e.target.closest('[data-trans-lang]');
-        const transLang = transBlock?.getAttribute('data-trans-lang') || (node.parentElement?.closest?.('p[data-pindex]') ? 'pali' : 'pali');
+        const { transBlock, transLang } = resolveClickTransContext(node, e.target);
         const pEl = node.parentElement?.closest?.('p[data-pindex], .reader-para-row[data-pindex], [data-pindex], [data-para]') || e.target.closest('p[data-pindex], .reader-para-row[data-pindex], [data-pindex], [data-para]');
         const sentCell = node.parentElement?.closest?.('.sent-pair-pali, .sent-pair-trans') || e.target.closest?.('.sent-pair-pali, .sent-pair-trans');
         const blockEl = sentCell || transBlock || pEl;
@@ -7892,8 +8262,7 @@ const ReaderPane = memo(function ReaderPane({
 
       if (node && node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent || '';
-        const transBlock = node.parentElement?.closest('[data-trans-lang]') || e.target.closest('[data-trans-lang]');
-        const transLang = transBlock?.getAttribute('data-trans-lang') || (node.parentElement?.closest('p[data-pindex]') ? 'pali' : 'pali');
+        const { transBlock, transLang } = resolveClickTransContext(node, e.target);
 
         const extracted = extractWordAtOffset(text, offset, transLang);
         if (extracted) {
@@ -8619,7 +8988,8 @@ const ReaderPane = memo(function ReaderPane({
                       isPaliEnabled={isPaliEnabled}
                       translationDisplayMode={settings?.translationDisplayMode || 'stack'}
                       translationColors={settings?.translationColors}
-                      sentenceMode={settings?.translationGranularity === 'sentence'}
+                      sentenceMode={sentenceMode}
+                      nissayaMode={nissayaMode}
                       showBookLinks={settings?.showBookLinks !== false}
                       isParallelSyncActive={isColumnsMode && isParallelSyncActive}
                       onLinksLoaded={handleLinksLoaded}
@@ -8741,7 +9111,9 @@ export default function ReaderView({ ssrContent = null } = {}) {
     return langs;
   }, [orderedLayers]);
 
-  const sentenceMode = settings?.translationGranularity === 'sentence';
+  const granularity = settings?.translationGranularity || 'sentence';
+  const nissayaMode = granularity === 'nissaya';
+  const sentenceMode = granularity === 'sentence' || nissayaMode;
   const hasTransLayers = useMemo(() => orderedLayers.some((l) => l.type === 'trans'), [orderedLayers]);
 
   const clickedWordsByBookRef = useRef({});
@@ -9251,6 +9623,7 @@ export default function ReaderView({ ssrContent = null } = {}) {
               activeLangs={activeLangs}
               isPaliEnabled={isPaliEnabled}
               sentenceMode={sentenceMode}
+              nissayaMode={nissayaMode}
               hasTransLayers={hasTransLayers}
               pulseAnimation={pulseAnimation}
               openDictionary={openDictionary}

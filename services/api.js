@@ -11,12 +11,15 @@ const PREFER_VPS_API = process.env.NEXT_PUBLIC_PREFER_VPS_API === 'true';
 const MAX_CACHE_ENTRIES = 120;
 const MAX_PREVIEW_CACHE_ENTRIES = 120;
 const MAX_STATIC_MAP_ENTRIES = 8;
+const MAX_INLINE_NISSAYA_CACHE_ENTRIES = 64;
 
 // Client-side Memory Cache & Request Deduplication for Ultra-Fast Navigation
 const cache = new Map();
 const pendingRequests = new Map();
 const linkedPreviewCache = new Map();
 const pendingPreviewRequests = new Map();
+const inlineNissayaCache = new Map();
+const pendingInlineNissayaRequests = new Map();
 
 function setBoundedCache(map, key, value, maxEntries) {
   if (map.has(key)) {
@@ -1488,4 +1491,245 @@ export async function prefetchLinkedPreviewsBatch(paragraphsMap, langs = []) {
       }
     } catch (_) {}
   });
+}
+
+const INLINE_NISSAYA_CACHE_TTL = 60 * 60 * 1000;
+const ANI_AI_SETTINGS_STORAGE_KEY = 'tipitaka_ai_settings_v3';
+
+function normalizeBookCodeForApi(bookCode) {
+  let cleanCode = splitScriptCode((bookCode || '').replace('.xml', '')).bookCode;
+  const chapSuffixMatch = cleanCode.match(/^(.*?\.(?:mul|att|tik|nrf))(\d+)$/i);
+  if (chapSuffixMatch) cleanCode = chapSuffixMatch[1];
+  return cleanCode;
+}
+
+function normalizeInlineNissayaLangs(langs) {
+  const raw = Array.isArray(langs)
+    ? langs
+    : typeof langs === 'string'
+    ? langs.split(',')
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    const code = String(item || '').trim().toLowerCase();
+    if (!code || code === 'pali' || seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+  }
+  return out;
+}
+
+export function getCachedInlineNissaya(bookCode, chapterIndex, langs = []) {
+  if (!ENABLE_CLIENT_CACHE || !bookCode || chapterIndex === undefined || chapterIndex === null) {
+    return null;
+  }
+  const cleanCode = normalizeBookCodeForApi(bookCode);
+  const chapIdx = Number(chapterIndex);
+  const langList = normalizeInlineNissayaLangs(langs);
+  if (!cleanCode || !Number.isFinite(chapIdx) || langList.length === 0) return null;
+
+  const sortedKey = [...langList].sort().join(',');
+  const exactKey = `inline_nissaya_${cleanCode}_ch${chapIdx}_${sortedKey}`;
+  const exact = inlineNissayaCache.get(exactKey);
+  if (exact && Date.now() - exact.timestamp < INLINE_NISSAYA_CACHE_TTL) {
+    touchBoundedCache(inlineNissayaCache, exactKey, exact);
+    return exact.data;
+  }
+
+  // Also check if a superset entry for the same book+chapter already has all requested langs
+  const prefix = `inline_nissaya_${cleanCode}_ch${chapIdx}_`;
+  for (const [k, entry] of inlineNissayaCache.entries()) {
+    if (!k.startsWith(prefix)) continue;
+    if (Date.now() - entry.timestamp >= INLINE_NISSAYA_CACHE_TTL) continue;
+    const availLangs = entry.data?.langs;
+    if (!availLangs || typeof availLangs !== 'object') continue;
+    if (langList.every((l) => Object.prototype.hasOwnProperty.call(availLangs, l))) {
+      touchBoundedCache(inlineNissayaCache, k, entry);
+      const subset = {};
+      for (const l of langList) subset[l] = availLangs[l];
+      return {
+        book: entry.data.book || cleanCode,
+        chapter: entry.data.chapter ?? chapIdx,
+        langs: subset,
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function fetchInlineNissaya(bookCode, chapterIndex, langs = [], options = {}) {
+  const cleanCode = normalizeBookCodeForApi(bookCode);
+  const chapIdx = Number(chapterIndex ?? 0);
+  const langList = normalizeInlineNissayaLangs(langs);
+  const signal = options?.signal || null;
+
+  if (signal?.aborted) {
+    throw makeAbortError();
+  }
+
+  if (!cleanCode || !Number.isFinite(chapIdx) || langList.length === 0) {
+    return { book: cleanCode || '', chapter: Number.isFinite(chapIdx) ? chapIdx : 0, langs: {} };
+  }
+
+  const sortedKey = [...langList].sort().join(',');
+  const cacheKey = `inline_nissaya_${cleanCode}_ch${chapIdx}_${sortedKey}`;
+
+  if (ENABLE_CLIENT_CACHE && !options?.forceRefresh) {
+    const cached = getCachedInlineNissaya(cleanCode, chapIdx, langList);
+    if (cached) return cached;
+    if (pendingInlineNissayaRequests.has(cacheKey)) {
+      return raceWithSignal(pendingInlineNissayaRequests.get(cacheKey), signal);
+    }
+  }
+
+  const base = getApiBase();
+  const qs = `langs=${encodeURIComponent(langList.join(','))}`;
+  const url = `${base}/api/book/${encodeURIComponent(cleanCode)}/chapter/${chapIdx}/inline-nissaya?${qs}`;
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(url, signal ? { signal } : undefined);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || typeof data !== 'object' || !data.langs || typeof data.langs !== 'object') {
+        return null;
+      }
+      if (ENABLE_CLIENT_CACHE) {
+        setBoundedCache(
+          inlineNissayaCache,
+          cacheKey,
+          { data, timestamp: Date.now() },
+          MAX_INLINE_NISSAYA_CACHE_ENTRIES
+        );
+      }
+      return data;
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      return null;
+    } finally {
+      pendingInlineNissayaRequests.delete(cacheKey);
+    }
+  })();
+
+  if (ENABLE_CLIENT_CACHE && !options?.forceRefresh) {
+    pendingInlineNissayaRequests.set(cacheKey, promise);
+  }
+  return raceWithSignal(promise, signal);
+}
+
+function readStoredAniAiConfig() {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(ANI_AI_SETTINGS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function enhanceInlineNissaya(bookCode, chapterIndex, lang, opts = {}) {
+  const cleanCode = normalizeBookCodeForApi(bookCode);
+  const chapIdx = Number(chapterIndex ?? 0);
+  const cleanLang = String(lang || '').trim().toLowerCase();
+  if (!cleanCode || !Number.isFinite(chapIdx) || !cleanLang) {
+    throw new Error('Missing book code, chapter index, or language for AI enhancement.');
+  }
+
+  const storedAi = readStoredAniAiConfig();
+  const explicitKey = opts.apiKey !== undefined ? String(opts.apiKey || '').trim() : null;
+  const savedKey = storedAi?.apiKey ? String(storedAi.apiKey).trim() : '';
+  const apiKey = explicitKey !== null ? explicitKey : savedKey;
+
+  const provider =
+    opts.provider !== undefined
+      ? opts.provider
+      : apiKey
+      ? storedAi?.provider || 'gemini'
+      : undefined;
+  const model =
+    opts.model !== undefined
+      ? opts.model
+      : apiKey
+      ? storedAi?.answerModel || storedAi?.toolModel || undefined
+      : undefined;
+
+  const payload = { lang: cleanLang };
+  if (opts.paraStart !== undefined && opts.paraStart !== null) {
+    payload.paraStart = opts.paraStart;
+  }
+  if (opts.paraEnd !== undefined && opts.paraEnd !== null) {
+    payload.paraEnd = opts.paraEnd;
+  }
+  if (opts.force !== undefined) {
+    payload.force = Boolean(opts.force);
+  }
+  if (opts.onlyMissing !== undefined) {
+    payload.onlyMissing = Boolean(opts.onlyMissing);
+  }
+  if (opts.batchSize !== undefined && opts.batchSize !== null) {
+    payload.batchSize = Number(opts.batchSize);
+  }
+  if (provider) payload.provider = provider;
+  if (apiKey) payload.apiKey = apiKey;
+  if (model) payload.model = model;
+
+  const base = getApiBase();
+  const url = `${base}/api/book/${encodeURIComponent(cleanCode)}/chapter/${chapIdx}/inline-nissaya/enhance`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (_) {}
+
+  if (!res.ok) {
+    const err = new Error(
+      data?.error || data?.message || `AI alignment failed (HTTP ${res.status})`
+    );
+    err.status = res.status;
+    err.payload = data;
+    throw err;
+  }
+
+  if (ENABLE_CLIENT_CACHE && data && typeof data === 'object' && data.paragraphs) {
+    const prefix = `inline_nissaya_${cleanCode}_ch${chapIdx}_`;
+    const now = Date.now();
+    for (const [k, entry] of Array.from(inlineNissayaCache.entries())) {
+      if (!k.startsWith(prefix) || !entry?.data?.langs) continue;
+      const prevLangEntry = entry.data.langs[cleanLang] || {};
+      const mergedParagraphs = {
+        ...(prevLangEntry.paragraphs || {}),
+        ...data.paragraphs,
+      };
+      const updatedData = {
+        ...entry.data,
+        langs: {
+          ...entry.data.langs,
+          [cleanLang]: {
+            ...prevLangEntry,
+            source: data.source || 'ai',
+            aligned: data.aligned !== undefined ? Boolean(data.aligned) : true,
+            coverage: data.stats?.coverage ?? prevLangEntry.coverage,
+            alignedSentences: data.stats?.aiValidated ?? prevLangEntry.alignedSentences,
+            totalSentences: data.stats?.totalSentences ?? prevLangEntry.totalSentences,
+            model: data.stats?.model ?? prevLangEntry.model,
+            provider: data.stats?.provider ?? prevLangEntry.provider,
+            paragraphs: mergedParagraphs,
+          },
+        },
+      };
+      setBoundedCache(inlineNissayaCache, k, { data: updatedData, timestamp: now }, MAX_INLINE_NISSAYA_CACHE_ENTRIES);
+    }
+  }
+
+  return data;
 }

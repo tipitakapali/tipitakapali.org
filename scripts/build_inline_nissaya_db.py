@@ -1,0 +1,2262 @@
+#!/usr/bin/env python3
+"""
+build_inline_nissaya_db.py
+==========================
+Production AI phrase-alignment builder for Tipiṭaka Pāḷi Inline Nissaya mode.
+Calls AI models (Gemini / Vertex / OpenRouter / OpenAI) to accurately align
+existing canonical translations phrase-by-phrase to their source Pāḷi text
+(zero re-translation — 100% verbatim target preservation verified), and saves
+compressed chapter packs directly into:
+
+    server_api/db/inline_nissaya.db
+
+100% Python stdlib (sqlite3, zlib, json, urllib.request, concurrent.futures).
+Zero pip dependencies required.
+
+Usage examples:
+  # Check what is currently stored in server_api/db/inline_nissaya.db:
+  python3 scripts/build_inline_nissaya_db.py --status
+
+  # Estimate chapters, sentences, tokens, and cost for Vinaya Mūla (English):
+  python3 scripts/build_inline_nissaya_db.py --book vin01m.mul --chapter all --lang en --dry-run
+
+  # Align 1 chapter with Gemini and save to server_api/db/inline_nissaya.db:
+  GEMINI_API_KEY=... python3 scripts/build_inline_nissaya_db.py --book vin01m.mul --chapter 0 --lang en
+
+  # Align an entire book with 4 concurrent workers (auto-resumes if interrupted):
+  GEMINI_API_KEY=... python3 scripts/build_inline_nissaya_db.py --book vin01m.mul --chapter all --lang en --workers 4
+
+  # Align all Mūla books across English & Vietnamese:
+  GEMINI_API_KEY=... python3 scripts/build_inline_nissaya_db.py --scope mula --chapter all --lang en,vi --workers 4
+
+  # Export / import Gemini Batch API JSONL (50% cost reduction for bulk runs):
+  python3 scripts/build_inline_nissaya_db.py --scope mula --chapter all --lang en --export-batch-jsonl /tmp/mula_en_requests.jsonl
+  python3 scripts/build_inline_nissaya_db.py --import-batch-jsonl /tmp/mula_en_results.jsonl --model gemini-flash-lite-latest
+
+  # Run built-in self-tests:
+  python3 scripts/build_inline_nissaya_db.py --self-test
+"""
+
+import argparse
+import concurrent.futures
+import json
+import os
+import pathlib
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+import zlib
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+
+ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
+DEFAULT_DB_DIR = ROOT_DIR / "server_api" / "db"
+DEFAULT_OUT_DB = DEFAULT_DB_DIR / "inline_nissaya.db"
+
+DEFAULT_PROVIDER = "gemini"
+DEFAULT_MODELS = {
+    "gemini": "gemini-flash-lite-latest",
+    "vertex": "gemini-flash-lite-latest",
+    "openrouter": "google/gemini-flash-lite-latest",
+    "openai": "gpt-4o-mini",
+    "agy": "agy-default",
+}
+
+SYSTEM_PROMPT = """You are a scholarly Pāḷi-to-Translation phrase aligner for the Chaṭṭha Saṅgāyana Tipiṭaka (Inline Nissaya mode).
+You will receive a JSON array of already-translated canonical sentences. Each item has:
+- `id`: unique sentence identifier
+- `pali`: the exact Roman Pāḷi sentence
+- `trans`: the exact translation sentence in the target language
+- `dpd_glossary`: Digital Pāḷi Dictionary (DPD) definitions for the Pāḷi words in `pali`.
+
+CRITICAL RULES:
+1. DO NOT re-translate, rewrite, reorder, add, or omit ANY words or punctuation in `trans`. Joining all target phrases `pair[0]` in order MUST reconstruct `trans` verbatim.
+2. ALIGN BY MEANING USING `dpd_glossary`, NEVER BY WORD POSITION! Pāḷi word order (SOV) differs from English/modern translations (SVO). NEVER blindly zip word 1 to word 1, word 2 to word 2!
+3. Segment `trans` into natural, meaningful short phrases (1–7 words each) in the exact order they appear in `trans`, and pair each phrase with the EXACT Pāḷi word(s) from `pali` that express its meaning (lowercase Roman Pāḷi, NO punctuation or quotes).
+4. NEVER pair a standalone article, auxiliary, or bare preposition ("The", "a", "who", "has", "from", "is", "at") by itself with a Pāḷi content noun/verb. Keep articles/prepositions attached to the noun/verb phrase they belong to (e.g. ["from the Sakyan clan,", "sakyakulā"], ["is dwelling", "viharati"]).
+5. If a Pāḷi discourse particle (e.g. `khalu`, `bho`, `kho`, `ti`, `ca`) is NOT translated in `trans`, simply omit it — NEVER force it onto an unrelated translation word!
+6. If a target phrase (e.g. section number "1." or bridging words) has no counterpart in `pali`, pair it with `""`.
+7. Every non-empty Pāḷi span `pair[1]` MUST come verbatim from `pali` (keep compounds intact).
+
+EXAMPLE INPUT:
+[{"id":"ex1","pali":"Tena kho pana samayena bhagavā rājagahe viharati veḷuvane kalandakanivāpe.","trans":"Now at that time the Blessed One was dwelling at Rājagaha, in the Bamboo Grove, the Squirrels’ Feeding Ground.","dpd_glossary":{"tena":"by that; at that","kho":"indeed; truly","pana":"now; then; moreover","samayena":"at the time","bhagavā":"Blessed One; Fortunate One","rājagahe":"in Rājagaha","viharati":"lives; dwells; stays","veḷuvane":"in the Bamboo Grove [veḷu + vana]","kalandakanivāpe":"at the Squirrels' Feeding Ground [kalandaka + nivāpa]"}}]
+
+EXAMPLE OUTPUT:
+{"items":[{"id":"ex1","pairs":[["Now","pana"],["at that time","tena samayena"],["the Blessed One","bhagavā"],["was dwelling","viharati"],["at Rājagaha,","rājagahe"],["in the Bamboo Grove,","veḷuvane"],["the Squirrels’ Feeding Ground.","kalandakanivāpe"]]}]}
+
+Return ONLY valid JSON matching:
+{"items": [{"id": "...", "pairs": [["target phrase", "pali phrase"], ...]}]}"""
+
+REPAIR_SYSTEM_PROMPT = """You are repairing failed Pāḷi-to-Translation phrase alignments for the Chaṭṭha Saṅgāyana Tipiṭaka.
+Each input item includes `id`, `pali`, `trans`, `dpd_glossary`, `previous_error`, and `previous_pairs`.
+
+FIX THE EXACT ERROR:
+1. Concatenating all `pair[0]` in order MUST match every single word of `trans` verbatim — zero missing, duplicated, altered, or reordered words.
+2. Match each phrase strictly by MEANING using `dpd_glossary` — NEVER zip words sequentially by position, and NEVER pair bare function words ("The", "who", "has", "from", "is", "at") with Pāḷi content nouns/verbs!
+3. Every non-empty `pair[1]` MUST be copied verbatim (lowercase, stripped of punctuation/quotes) from `pali` — omit untranslated Pāḷi particles instead of forcing them onto wrong words.
+4. Return ONLY valid JSON matching:
+{"items": [{"id": "...", "pairs": [["target phrase", "pali phrase"], ...]}]}"""
+
+
+def load_dotenv_if_present() -> None:
+    for candidate in (ROOT_DIR / "server_api" / ".env", ROOT_DIR / ".env"):
+        if not candidate.exists():
+            continue
+        for raw_line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+
+
+# Standalone function words that should NOT by themselves be paired with a Pāḷi content noun/verb
+STANDALONE_FUNCTION_WORDS = {
+    # English
+    "the", "a", "an", "of", "at", "in", "on", "to", "for", "by", "from", "into", "upon",
+    "is", "was", "are", "were", "be", "been", "being", "has", "have", "had", "do", "does", "did",
+    "will", "would", "shall", "should", "can", "could", "may", "might", "must",
+    "who", "whom", "whose", "which", "that", "this", "these", "those", "it", "its", "and", "or", "as",
+    # Vietnamese
+    "của", "các", "những", "là", "đang", "đã", "sẽ", "được", "bị", "về", "từ", "trong", "tại", "ở",
+    # German / French / Spanish
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "le", "la", "les", "un", "une", "el", "los", "las",
+}
+
+# Short Pāḷi particles / pronouns / copulas that CAN legitimately map to a short function word
+PALI_FUNCTION_TOKENS = {
+    "ca", "vā", "pi", "api", "na", "no", "mā", "hi", "tu", "so", "sā", "taṃ", "yaṃ", "yo", "yā",
+    "te", "me", "ce", "iti", "ti", "eva", "kho", "khalu", "pana", "atha", "saddhiṃ", "saha",
+    "sace", "yadi", "yathā", "tathā", "tena", "yena", "idha", "tatra", "tattha", "ettha",
+    "hoti", "atthi", "ahosi", "bhavati", "honti", "santi", "natthi", "nāma", "bho", "bhante",
+    "imā", "imaṃ", "ayaṃ", "idaṃ", "eso", "esā", "etaṃ", "tassa", "yassa", "tesaṃ", "yesaṃ",
+}
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_DPD_P_RE = re.compile(r"<div\s+class=[\"']?dpd[\"']?[^>]*>.*?<p[^>]*>(.*?)</p>", flags=re.IGNORECASE | re.DOTALL)
+_DPD_GRAY_RE = re.compile(r"<span\s+class=[\"']?gray[\"']?[^>]*>.*?</span>", flags=re.IGNORECASE | re.DOTALL)
+_PALI_CLEAN_RE = re.compile(r"^[^a-zāīūṅñṭḍṇḷṃ]+|[^a-zāīūṅñṭḍṇḷṃ]+$")
+
+
+def clean_pali_token(word: str) -> str:
+    w = str(word or "").lower().replace("ṁ", "ṃ").strip()
+    return _PALI_CLEAN_RE.sub("", w)
+
+
+def extract_dpd_compact_gloss(raw_defi: Any) -> str:
+    """Extract compact POS + bold gloss + [compound] construction from DPD HTML."""
+    if raw_defi is None:
+        return ""
+    if isinstance(raw_defi, (bytes, bytearray)):
+        try:
+            html = zlib.decompress(raw_defi).decode("utf-8", errors="replace")
+        except Exception:
+            html = raw_defi.decode("utf-8", errors="replace")
+    else:
+        html = str(raw_defi)
+
+    # Strip @{"id":...}@ metadata prefix if present
+    if html.startswith("@{"):
+        end_meta = html.find("}@")
+        if end_meta != -1:
+            html = html[end_meta + 2 :]
+
+    m = _DPD_P_RE.search(html)
+    body = m.group(1) if m else html
+    body = _DPD_GRAY_RE.sub("", body)
+    body = _HTML_TAG_RE.sub(" ", body)
+    body = (
+        body.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", '"')
+        .replace("&#39;", "'")
+    )
+    body = re.sub(r"[✔✘✓✗●•]+", "", body)
+    body = re.sub(r"\s+", " ", body).strip()
+    if len(body) > 100:
+        body = body[:97].rstrip(" ;,") + "…"
+    return body
+
+
+class DpdGlossaryLookup:
+    """Thread-safe, cached DPD + Splitter glossary extractor backed by server_api/db/dictionaries.db."""
+
+    def __init__(self, db_dir: pathlib.Path, max_cache: int = 20000):
+        self.dict_path = db_dir / "dictionaries.db"
+        self.enabled = self.dict_path.exists()
+        self.dpd_id = 0
+        self.splitter_id = 1
+        self._max_cache = max_cache
+        self._cache: Dict[str, str] = {}
+        self._cache_lock = threading.Lock()
+        self._local = threading.local()
+
+        if self.enabled:
+            try:
+                conn = self._get_conn()
+                row = conn.execute("SELECT value FROM dict_meta WHERE key = 'sources' LIMIT 1").fetchone()
+                if row and row[0]:
+                    sources = [s.strip().lower() for s in str(row[0]).split(",")]
+                    if "dpd" in sources:
+                        self.dpd_id = sources.index("dpd")
+                    if "splitter" in sources:
+                        self.splitter_id = sources.index("splitter")
+            except Exception:
+                self.enabled = False
+
+    def _get_conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(f"file:{self.dict_path}?mode=ro", uri=True, timeout=15.0)
+            conn.execute("PRAGMA temp_store = MEMORY;")
+            conn.execute("PRAGMA query_only = 1;")
+            self._local.conn = conn
+        return conn
+
+    def _lookup_dpd_entries(self, conn: sqlite3.Connection, word: str, limit: int = 3) -> List[str]:
+        rows = conn.execute(
+            "SELECT defi_z FROM dict_entries WHERE source_id = ? AND word = ? LIMIT ?",
+            (self.dpd_id, word, limit),
+        ).fetchall()
+        out: List[str] = []
+        for (dz,) in rows:
+            g = extract_dpd_compact_gloss(dz)
+            if g and g not in out:
+                out.append(g)
+        return out
+
+    def lookup_word(self, raw_word: str, _depth: int = 0) -> str:
+        if not self.enabled:
+            return ""
+        w = clean_pali_token(raw_word)
+        if not w or len(w) < 2 or w.isdigit():
+            return ""
+
+        with self._cache_lock:
+            cached = self._cache.get(w)
+        if cached is not None:
+            return cached
+
+        conn = self._get_conn()
+        glosses: List[str] = []
+
+        # 1. Direct DPD lookup
+        glosses.extend(self._lookup_dpd_entries(conn, w, limit=2))
+
+        # 2. Lemma lookup via dict_synonyms (handles inflected forms like samaṇo -> samaṇa, sakyakulā -> sakyakula)
+        if len(glosses) < 2:
+            syn_rows = conn.execute(
+                "SELECT word FROM dict_synonyms WHERE synonym = ? LIMIT 6", (w,)
+            ).fetchall()
+            for (lemma,) in syn_rows:
+                if lemma == w:
+                    continue
+                for g in self._lookup_dpd_entries(conn, lemma, limit=2):
+                    if g not in glosses:
+                        glosses.append(g)
+                if len(glosses) >= 3:
+                    break
+
+        # 3. Compound / sandhi splitter fallback (e.g. cakkaṃva -> cakkaṃ + iva)
+        if not glosses and _depth == 0:
+            srow = conn.execute(
+                "SELECT defi_z FROM dict_entries WHERE source_id = ? AND word = ? LIMIT 1",
+                (self.splitter_id, w),
+            ).fetchone()
+            if srow and srow[0]:
+                raw_split = (
+                    zlib.decompress(srow[0]).decode("utf-8", errors="replace")
+                    if isinstance(srow[0], (bytes, bytearray))
+                    else str(srow[0])
+                )
+                first_opt = raw_split.split("@")[0].strip()
+                parts = [clean_pali_token(p) for p in first_opt.split("+") if clean_pali_token(p)]
+                if len(parts) >= 2:
+                    part_glosses = []
+                    for pt in parts[:4]:
+                        pg = self.lookup_word(pt, _depth=1)
+                        if pg:
+                            short_pg = pg.split("|")[0].strip()
+                            if len(short_pg) > 45:
+                                short_pg = short_pg[:42].rstrip(" ;,") + "…"
+                            part_glosses.append(f"{pt}: {short_pg}")
+                    if part_glosses:
+                        glosses.append(f"[{' + '.join(parts)}] " + " ; ".join(part_glosses))
+                    else:
+                        glosses.append(f"[{' + '.join(parts)}]")
+
+        result = " | ".join(glosses[:3])
+        if len(result) > 180:
+            result = result[:177].rstrip(" ;,|") + "…"
+
+        with self._cache_lock:
+            if len(self._cache) >= self._max_cache:
+                self._cache.clear()
+            self._cache[w] = result
+        return result
+
+    def build_sentence_glossary(self, pali_sent: str) -> Dict[str, str]:
+        if not self.enabled or not pali_sent:
+            return {}
+        glossary: Dict[str, str] = {}
+        for tok in str(pali_sent).split():
+            w = clean_pali_token(tok)
+            if not w or len(w) < 2 or w.isdigit() or w in glossary:
+                continue
+            g = self.lookup_word(w)
+            if g:
+                glossary[w] = g
+        return glossary
+
+
+def normalize_words(text: str) -> List[str]:
+    cleaned = str(text or "").lower().replace("ṁ", "ṃ")
+    cleaned = re.sub(r"['’`]", "", cleaned)
+    tokens = re.findall(r"[^\W_]+", cleaned, flags=re.UNICODE)
+    return [t for t in tokens if t]
+
+
+def strip_diacritics(text: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", str(text or "")) if unicodedata.category(c) != "Mn"
+    ).lower()
+
+
+def clean_pali_span(pali_span: str) -> str:
+    """Strip stray sentence punctuation/quotes from a Pāḷi phrase span."""
+    s = str(pali_span or "").lower().replace("ṁ", "ṃ").strip()
+    s = re.sub(r"[.,;:!?…\"'“”‘’()\[\]{}—–]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def sanitize_pairs(raw_pairs: Any) -> List[List[str]]:
+    if not isinstance(raw_pairs, list):
+        return []
+    out: List[List[str]] = []
+    for p in raw_pairs:
+        if isinstance(p, (list, tuple)) and len(p) >= 1:
+            t = str(p[0] or "").strip()
+            pali = clean_pali_span(p[1]) if len(p) >= 2 and p[1] else ""
+            if t:
+                out.append([t, pali])
+    return out
+
+
+def compute_alignment_metrics(pali_sent: str, orig_trans: str, pairs: List[List[str]]) -> Dict[str, Any]:
+    reconstructed = " ".join(p[0].strip() for p in pairs if p and p[0].strip())
+    reconstructed = re.sub(r"\s+([,.;:!?])", r"\1", reconstructed).strip()
+
+    orig_words = normalize_words(orig_trans)
+    recon_words = normalize_words(reconstructed)
+    exact_words_match = orig_words == recon_words
+
+    pali_sent_words = [w for w in normalize_words(pali_sent) if not w.isdigit()]
+    pali_norm = " ".join(strip_diacritics(w) for w in pali_sent_words)
+    pali_tokens_total = 0
+    pali_tokens_grounded = 0
+    for _, pali_span in pairs:
+        if not pali_span:
+            continue
+        for pw in normalize_words(pali_span):
+            if not pw or pw.isdigit():
+                continue
+            pali_tokens_total += 1
+            folded = strip_diacritics(pw)
+            stem = folded[:-1] if len(folded) >= 5 else folded
+            if folded in pali_norm or (len(stem) >= 4 and stem in pali_norm):
+                pali_tokens_grounded += 1
+
+    pali_grounded_pct = (
+        100.0 if pali_tokens_total == 0 else round(100.0 * pali_tokens_grounded / pali_tokens_total, 1)
+    )
+
+    total_target_words = 0
+    aligned_target_words = 0
+    non_empty_pairs = 0
+    bad_function_pairs: List[str] = []
+    max_unaligned_run = 0
+    cur_unaligned_run = 0
+
+    for target_span, pali_span in pairs:
+        words = normalize_words(target_span)
+        total_target_words += len(words)
+        p_clean = clean_pali_span(pali_span)
+        if p_clean:
+            aligned_target_words += len(words)
+            non_empty_pairs += 1
+            cur_unaligned_run = 0
+            # Anti-zipping check: bare 1-word function word paired with a content Pāḷi word
+            if len(words) == 1 and words[0] in STANDALONE_FUNCTION_WORDS:
+                p_toks = [pt for pt in normalize_words(p_clean) if not pt.isdigit()]
+                if any(len(pt) >= 4 and pt not in PALI_FUNCTION_TOKENS for pt in p_toks):
+                    bad_function_pairs.append(f"'{target_span}' -> '{p_clean}'")
+        else:
+            cur_unaligned_run += len(words)
+            if cur_unaligned_run > max_unaligned_run:
+                max_unaligned_run = cur_unaligned_run
+
+    coverage = (
+        (1.0 if pairs else 0.0)
+        if total_target_words == 0
+        else round(aligned_target_words / total_target_words, 3)
+    )
+
+    bad_func_count = len(bad_function_pairs)
+    zip_suspected = (
+        bad_func_count >= 2
+        or (non_empty_pairs >= 3 and bad_func_count / max(1, non_empty_pairs) > 0.20)
+    )
+    tail_collapse = (
+        total_target_words >= 10
+        and len(pali_sent_words) >= 6
+        and non_empty_pairs >= 5
+        and max_unaligned_run >= 8
+    )
+
+    passed = True
+    error_reason = ""
+    if not exact_words_match:
+        passed = False
+        error_reason = "Reconstructed target text did not match `trans` word-for-word."
+    elif pali_grounded_pct < 65.0:
+        passed = False
+        error_reason = f"Pali grounding too low ({pali_grounded_pct}% < 65%). Use exact Pali words from `pali`."
+    elif zip_suspected:
+        passed = False
+        sample_bad = ", ".join(bad_function_pairs[:4])
+        error_reason = (
+            f"Detected positional word-by-word zipping / bad function-word pairing ({sample_bad}). "
+            "Pair natural multi-word phrases strictly by MEANING using `dpd_glossary`, never by word position!"
+        )
+    elif tail_collapse:
+        passed = False
+        error_reason = (
+            f"Detected unaligned collapse ({max_unaligned_run} consecutive target words left unaligned while earlier words were zipped). "
+            "Align the ENTIRE sentence by meaning using `dpd_glossary`."
+        )
+
+    return {
+        "exact_words_match": exact_words_match,
+        "pali_grounded_pct": pali_grounded_pct,
+        "coverage": coverage,
+        "bad_function_pairs": bad_func_count,
+        "max_unaligned_run": max_unaligned_run,
+        "passed": passed,
+        "error_reason": error_reason,
+    }
+
+
+def render_inline_nissaya(pairs: List[List[str]]) -> str:
+    out_parts: List[str] = []
+    for target, pali in pairs:
+        t = target.strip()
+        p = pali.strip()
+        if not t:
+            continue
+        if not p:
+            out_parts.append(t)
+            continue
+        m = re.match(r"^(.*?)([,.;:!?…\"”’)\]]*)$", t, flags=re.DOTALL)
+        body = m.group(1).rstrip() if m else t
+        punct = m.group(2) if m else ""
+        if body:
+            out_parts.append(f"{body} ({p}){punct}")
+        else:
+            out_parts.append(t)
+    return re.sub(r"\s+([,.;:!?])", r"\1", " ".join(out_parts))
+
+
+def init_inline_nissaya_db(db_path: pathlib.Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=30.0, check_same_thread=False)
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    conn.execute("PRAGMA busy_timeout = 10000;")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS inline_nissaya_packs (
+            book_code TEXT NOT NULL,
+            chapter_index INTEGER NOT NULL,
+            lang TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'ai',
+            model TEXT NOT NULL DEFAULT '',
+            provider TEXT NOT NULL DEFAULT '',
+            aligned_sentences INTEGER NOT NULL DEFAULT 0,
+            total_sentences INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            data_z BLOB NOT NULL,
+            PRIMARY KEY (book_code, chapter_index, lang)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_inline_nissaya_lang ON inline_nissaya_packs(lang, book_code)"
+    )
+    # Safe column migration if upgrading an older schema
+    existing_cols = {
+        row[1] for row in conn.execute("PRAGMA table_info(inline_nissaya_packs)").fetchall()
+    }
+    if "model" not in existing_cols:
+        conn.execute("ALTER TABLE inline_nissaya_packs ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+    if "provider" not in existing_cols:
+        conn.execute("ALTER TABLE inline_nissaya_packs ADD COLUMN provider TEXT NOT NULL DEFAULT ''")
+    if "aligned_sentences" not in existing_cols:
+        conn.execute("ALTER TABLE inline_nissaya_packs ADD COLUMN aligned_sentences INTEGER NOT NULL DEFAULT 0")
+    if "total_sentences" not in existing_cols:
+        conn.execute("ALTER TABLE inline_nissaya_packs ADD COLUMN total_sentences INTEGER NOT NULL DEFAULT 0")
+    conn.commit()
+    return conn
+
+
+def read_existing_pack(
+    conn: sqlite3.Connection, book_code: str, chapter_index: int, lang: str
+) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        """
+        SELECT source, model, provider, aligned_sentences, total_sentences, updated_at, data_z
+        FROM inline_nissaya_packs
+        WHERE book_code = ? AND chapter_index = ? AND lang = ?
+        LIMIT 1
+        """,
+        (book_code, chapter_index, lang),
+    ).fetchone()
+    if not row or not row[6]:
+        return None
+    if row[0] not in ("ai", "prebuilt"):
+        return None
+    try:
+        parsed = json.loads(zlib.decompress(row[6]).decode("utf-8"))
+        if not isinstance(parsed, dict):
+            return None
+        parsed["source"] = row[0]
+        parsed["model"] = row[1] or parsed.get("model", "")
+        parsed["provider"] = row[2] or parsed.get("provider", "")
+        parsed["alignedSentences"] = int(row[3] or parsed.get("alignedSentences", 0))
+        parsed["totalSentences"] = int(row[4] or parsed.get("totalSentences", 0))
+        parsed["updatedAt"] = row[5] or parsed.get("updatedAt", "")
+        return parsed
+    except Exception:
+        return None
+
+
+def save_pack_to_db(
+    conn: sqlite3.Connection,
+    book_code: str,
+    chapter_index: int,
+    lang: str,
+    pack: Dict[str, Any],
+) -> None:
+    paragraphs = pack.get("paragraphs", {})
+    aligned_sentences = 0
+    total_sentences = 0
+    for sent_list in paragraphs.values():
+        if not isinstance(sent_list, list):
+            continue
+        for item in sent_list:
+            total_sentences += 1
+            if isinstance(item, dict) and item.get("source") in ("ai", "prebuilt"):
+                aligned_sentences += 1
+
+    updated_at = pack.get("updatedAt") or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    source = pack.get("source") or ("ai" if aligned_sentences > 0 else "unaligned")
+    model = pack.get("model", "")
+    provider = pack.get("provider", "")
+    payload = {
+        "source": source,
+        "aligned": aligned_sentences > 0,
+        "model": model,
+        "provider": provider,
+        "coverage": pack.get("coverage", 0.0),
+        "alignedSentences": aligned_sentences,
+        "totalSentences": total_sentences,
+        "updatedAt": updated_at,
+        "paragraphs": paragraphs,
+    }
+    data_z = zlib.compress(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), level=9)
+    conn.execute(
+        """
+        INSERT INTO inline_nissaya_packs (
+            book_code, chapter_index, lang, source, model, provider,
+            aligned_sentences, total_sentences, updated_at, data_z
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(book_code, chapter_index, lang) DO UPDATE SET
+            source = excluded.source,
+            model = excluded.model,
+            provider = excluded.provider,
+            aligned_sentences = excluded.aligned_sentences,
+            total_sentences = excluded.total_sentences,
+            updated_at = excluded.updated_at,
+            data_z = excluded.data_z
+        """,
+        (
+            book_code,
+            chapter_index,
+            lang,
+            source,
+            model,
+            provider,
+            aligned_sentences,
+            total_sentences,
+            updated_at,
+            data_z,
+        ),
+    )
+    conn.commit()
+
+
+def list_target_chapters(
+    db_dir: pathlib.Path,
+    lang: str,
+    books_filter: Optional[List[str]] = None,
+    scope: Optional[str] = None,
+    chapters_filter: Optional[List[int]] = None,
+) -> List[Tuple[str, int]]:
+    trans_path = db_dir / f"translation_{lang}.db"
+    if not trans_path.exists():
+        raise FileNotFoundError(f"Missing translation DB: {trans_path}")
+
+    with sqlite3.connect(str(trans_path)) as ldb:
+        rows = ldb.execute(
+            "SELECT book_code, chapter_index FROM chapter_trans_pack ORDER BY book_code ASC, chapter_index ASC"
+        ).fetchall()
+
+    results: List[Tuple[str, int]] = []
+    book_set = set(books_filter) if books_filter else None
+    chap_set = set(chapters_filter) if chapters_filter is not None else None
+
+    for bcode, cidx in rows:
+        if book_set is not None and bcode not in book_set:
+            continue
+        if scope == "mula" and not bcode.endswith(".mul"):
+            continue
+        if scope == "att" and not bcode.endswith(".att"):
+            continue
+        if scope == "tik" and not bcode.endswith(".tik"):
+            continue
+        if chap_set is not None and int(cidx) not in chap_set:
+            continue
+        results.append((str(bcode), int(cidx)))
+
+    return results
+
+
+def load_chapter_sentences(
+    db_dir: pathlib.Path,
+    book_code: str,
+    chapter_index: int,
+    lang: str,
+    para_start: Optional[int] = None,
+    para_end: Optional[int] = None,
+    dpd_lookup: Optional[DpdGlossaryLookup] = None,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Loads ALL translatable sentences of a chapter + DPD definitions for every Pāḷi word."""
+    tipitaka_path = db_dir / "tipitaka.db"
+    trans_path = db_dir / f"translation_{lang}.db"
+
+    if not tipitaka_path.exists():
+        raise FileNotFoundError(f"Missing {tipitaka_path}")
+    if not trans_path.exists():
+        raise FileNotFoundError(f"Missing {trans_path}")
+
+    with sqlite3.connect(str(tipitaka_path)) as tdb:
+        prow = tdb.execute(
+            "SELECT ctp.data_z FROM chapter_text_pack ctp "
+            "JOIN books b ON b.id = ctp.book_id "
+            "WHERE b.code = ? AND ctp.chapter_index = ? LIMIT 1",
+            (book_code, chapter_index),
+        ).fetchone()
+    if not prow or not prow[0]:
+        return {}
+
+    with sqlite3.connect(str(trans_path)) as ldb:
+        trow = ldb.execute(
+            "SELECT data_z FROM chapter_trans_pack WHERE book_code = ? AND chapter_index = ? LIMIT 1",
+            (book_code, chapter_index),
+        ).fetchone()
+    if not trow or not trow[0]:
+        return {}
+
+    dpd = dpd_lookup if dpd_lookup is not None else DpdGlossaryLookup(db_dir)
+
+    pali_pack = json.loads(zlib.decompress(prow[0]))
+    trans_pack = json.loads(zlib.decompress(trow[0]))
+
+    pali_sents_by_para: Dict[int, Dict[int, str]] = {}
+    pali_full_by_para: Dict[int, str] = {}
+    for item in pali_pack:
+        if not isinstance(item, list) or len(item) < 2:
+            continue
+        pi = int(item[0])
+        sents = item[2] if len(item) > 2 and isinstance(item[2], list) else []
+        smap = {
+            int(s[0]): str(s[1]).strip()
+            for s in sents
+            if isinstance(s, list) and len(s) >= 2 and str(s[1]).strip()
+        }
+        pali_sents_by_para[pi] = smap
+        pali_full_by_para[pi] = str(item[1]).strip() if item[1] else " ".join(smap.values())
+
+    paragraphs: Dict[str, List[Dict[str, Any]]] = {}
+    for item in trans_pack:
+        if not isinstance(item, list) or len(item) < 3:
+            continue
+        pi = int(item[0])
+        if para_start is not None and pi < para_start:
+            continue
+        if para_end is not None and pi > para_end:
+            continue
+
+        full_trans = str(item[2] or "").strip()
+        tsents = item[3] if len(item) > 3 and isinstance(item[3], list) else []
+        psmap = pali_sents_by_para.get(pi, {})
+        pfull = pali_full_by_para.get(pi, "") or " ".join(psmap.values())
+
+        sent_list: List[Dict[str, Any]] = []
+        if tsents:
+            for s in tsents:
+                if not isinstance(s, list) or len(s) < 2:
+                    continue
+                lid = int(s[0])
+                t_txt = str(s[1] or "").strip()
+                if not t_txt:
+                    continue
+                p_txt = psmap.get(lid, "").strip() or pfull
+                sent_list.append({
+                    "id": f"p{pi}_l{lid}",
+                    "para_index": pi,
+                    "para_key": str(pi),
+                    "line": lid,
+                    "pali": p_txt,
+                    "trans": t_txt,
+                    "dpd_glossary": dpd.build_sentence_glossary(p_txt),
+                })
+        elif full_trans:
+            sent_list.append({
+                "id": f"p{pi}_l1",
+                "para_index": pi,
+                "para_key": str(pi),
+                "line": 1,
+                "pali": pfull,
+                "trans": full_trans,
+                "dpd_glossary": dpd.build_sentence_glossary(pfull),
+            })
+
+        if sent_list:
+            paragraphs[str(pi)] = sent_list
+
+    return paragraphs
+
+
+def resolve_credentials(provider: str, explicit_key: Optional[str]) -> Tuple[str, str]:
+    prov = (provider or DEFAULT_PROVIDER).strip().lower()
+    if prov == "agy":
+        return "agy", ""
+    if explicit_key and explicit_key.strip():
+        return prov, explicit_key.strip()
+
+    gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY") or ""
+    openai_key = os.environ.get("OPENAI_API_KEY") or ""
+
+    if prov in ("gemini", "vertex"):
+        return prov, gemini_key.strip()
+    if prov == "openrouter":
+        return prov, openrouter_key.strip()
+    if prov == "openai":
+        return prov, openai_key.strip()
+    if gemini_key:
+        return "gemini", gemini_key.strip()
+    if openrouter_key:
+        return "openrouter", openrouter_key.strip()
+    if openai_key:
+        return "openai", openai_key.strip()
+    return prov, ""
+
+
+GEMINI_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "items": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "pairs": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "ARRAY",
+                            "items": {"type": "STRING"},
+                        },
+                    },
+                },
+                "required": ["id", "pairs"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+AGY_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                },
+                "required": ["id", "pairs"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+
+def resolve_agy_binary() -> str:
+    found = shutil.which("agy")
+    if found:
+        return found
+    fallback = pathlib.Path.home() / ".local" / "bin" / "agy"
+    if fallback.exists() and os.access(fallback, os.X_OK):
+        return str(fallback)
+    return ""
+
+
+def _parse_agy_cli_output(stdout: str) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    raw_text = str(stdout or "").strip()
+    if not raw_text:
+        return [], {"prompt_tokens": 0, "completion_tokens": 0}
+
+    try:
+        envelope = json.loads(raw_text)
+    except json.JSONDecodeError:
+        first_brace = raw_text.find("{")
+        last_brace = raw_text.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            envelope = json.loads(raw_text[first_brace : last_brace + 1])
+        else:
+            raise
+    if not isinstance(envelope, dict):
+        return [], {"prompt_tokens": 0, "completion_tokens": 0}
+
+    status = str(envelope.get("status") or "").strip().upper()
+    if status and status not in ("SUCCESS", "OK", "COMPLETED"):
+        err_msg = envelope.get("error") or envelope.get("message") or envelope.get("response") or raw_text[:300]
+        raise RuntimeError(f"agy CLI returned status={status}: {err_msg}")
+
+    u = envelope.get("usage") if isinstance(envelope.get("usage"), dict) else {}
+    usage = {
+        "prompt_tokens": int(u.get("input_tokens") or u.get("prompt_tokens") or 0),
+        "completion_tokens": int(u.get("output_tokens") or u.get("completion_tokens") or 0),
+    }
+
+    parsed: Any = None
+    if isinstance(envelope.get("structured_output"), dict) and "items" in envelope["structured_output"]:
+        parsed = envelope["structured_output"]
+    else:
+        for field in ("response", "result", "text"):
+            val = envelope.get(field)
+            if isinstance(val, dict):
+                parsed = val
+                break
+            if isinstance(val, str) and val.strip():
+                parsed = _parse_json_response(val)
+                break
+        if parsed is None and "items" in envelope:
+            parsed = envelope
+
+    items = parsed.get("items", []) if isinstance(parsed, dict) else []
+    return (items if isinstance(items, list) else []), usage
+
+
+def is_gemma_model(model: str) -> bool:
+    return "gemma" in str(model or "").lower()
+
+
+def _parse_json_response(text: str) -> Dict[str, Any]:
+    s = str(text or "").strip()
+    if not s:
+        return {}
+    if s.startswith("{"):
+        try:
+            return json.loads(s)
+        except json.JSONDecodeError:
+            pass
+    # Extract fenced JSON block if present anywhere in output (common with Gemma)
+    fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", s, flags=re.IGNORECASE)
+    if fence_match:
+        s = fence_match.group(1).strip()
+    # Extract outermost JSON object if surrounded by prose
+    if not s.startswith("{"):
+        first_brace = s.find("{")
+        last_brace = s.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            s = s[first_brace : last_brace + 1].strip()
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError:
+        # Recover common minor LLM JSON glitches (trailing commas before } or ])
+        cleaned = re.sub(r",\s*([}\]])", r"\1", s)
+        return json.loads(cleaned)
+
+
+def call_llm_batch(
+    provider: str,
+    api_key: str,
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str = SYSTEM_PROMPT,
+    max_retries: int = 3,
+    timeout: int = 120,
+    base_url: str = "",
+    effort: str = "",
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    last_err: Optional[Exception] = None
+    for attempt in range(max_retries + 1):
+        try:
+            return _call_llm_batch_once(
+                provider, api_key, model, payload, system_prompt, timeout, base_url=base_url, effort=effort
+            )
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")[:400]
+            last_err = RuntimeError(f"HTTP {e.code} from {provider} ({model}): {err_body}")
+            if e.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                time.sleep(1.5 * (2 ** attempt))
+                continue
+            raise last_err from e
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+            last_err = e
+            if attempt < max_retries:
+                time.sleep(1.5 * (2 ** attempt))
+                continue
+            raise
+        except RuntimeError as e:
+            last_err = e
+            if provider == "agy" and attempt < max_retries:
+                time.sleep(1.5 * (2 ** attempt))
+                continue
+            raise
+    raise last_err or RuntimeError("LLM call failed")
+
+
+def _call_agy_batch_once(
+    model: str,
+    user_json: str,
+    system_prompt: str,
+    timeout: int,
+    effort: str = "low",
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    agy_bin = resolve_agy_binary()
+    if not agy_bin:
+        raise RuntimeError("agy CLI not found in PATH or ~/.local/bin/agy")
+
+    combined_prompt = (
+        f"{system_prompt}\n\n"
+        f"INPUT JSON:\n{user_json}\n\n"
+        f"Return ONLY valid JSON matching the schema. Do NOT call any tools."
+    )
+    cmd = [
+        agy_bin,
+        "--disable-slash-commands",
+        "--output-format", "json",
+        "--json-schema", json.dumps(AGY_JSON_SCHEMA, separators=(",", ":")),
+    ]
+    if effort:
+        cmd.extend(["--effort", effort])
+    if model and model not in ("default", "agy-default", "agy-cli"):
+        cmd.extend(["--model", model])
+    if timeout and timeout > 0:
+        cmd.extend(["--print-timeout", f"{int(timeout)}s"])
+    cmd.extend(["-p", combined_prompt])
+
+    with tempfile.TemporaryDirectory(prefix="agy_inline_nissaya_") as empty_cwd:
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=empty_cwd,
+                capture_output=True,
+                text=True,
+                timeout=max(30, int(timeout) + 15),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError(f"agy CLI timed out after {timeout}s") from exc
+
+    if proc.returncode != 0:
+        err_snip = (proc.stderr or proc.stdout or "").strip()[:400]
+        raise RuntimeError(f"agy CLI exited with code {proc.returncode}: {err_snip}")
+
+    return _parse_agy_cli_output(proc.stdout)
+
+
+def _call_llm_batch_once(
+    provider: str,
+    api_key: str,
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str,
+    timeout: int,
+    base_url: str = "",
+    effort: str = "",
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    user_json = json.dumps(payload, ensure_ascii=False)
+    if provider == "agy":
+        return _call_agy_batch_once(
+            model=model,
+            user_json=user_json,
+            system_prompt=system_prompt,
+            timeout=timeout,
+            effort=effort or "low",
+        )
+    gemma = is_gemma_model(model)
+
+    if provider in ("gemini", "vertex") and not base_url:
+        if provider == "vertex":
+            url = f"https://aiplatform.googleapis.com/v1beta1/publishers/google/models/{model}:generateContent"
+        else:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+        if gemma:
+            # Gemma models on Gemini API do not accept systemInstruction or responseMimeType JSON mode
+            combined_prompt = f"{system_prompt}\n\nINPUT JSON:\n{user_json}\n\nOUTPUT ONLY VALID JSON:"
+            body: Dict[str, Any] = {
+                "contents": [{"role": "user", "parts": [{"text": combined_prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.1,
+                    "maxOutputTokens": 8192,
+                },
+            }
+        else:
+            # Do NOT pass thinkingBudget: 0 (Gemini 3+ Flash-Lite rejects it with HTTP 400).
+            # Enforce responseSchema so Gemini grammar guarantees syntactically valid JSON.
+            body = {
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_json}]}],
+                "generationConfig": {
+                    "temperature": 0.1,
+                    "maxOutputTokens": 8192,
+                    "responseMimeType": "application/json",
+                    "responseSchema": GEMINI_RESPONSE_SCHEMA,
+                },
+            }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+
+        parts = raw.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
+        parsed = _parse_json_response(text)
+        u = raw.get("usageMetadata", {})
+        usage = {
+            "prompt_tokens": int(u.get("promptTokenCount", 0) or 0),
+            "completion_tokens": int(u.get("candidatesTokenCount", 0) or 0),
+        }
+        items = parsed.get("items", []) if isinstance(parsed, dict) else []
+        return (items if isinstance(items, list) else []), usage
+
+    resolved_base = (
+        base_url.rstrip("/")
+        if base_url
+        else ("https://openrouter.ai/api/v1" if provider == "openrouter" else "https://api.openai.com/v1")
+    )
+    body = {
+        "model": model,
+        "temperature": 0.1,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_json},
+        ],
+    }
+    if not gemma:
+        body["response_format"] = {"type": "json_object"}
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    req = urllib.request.Request(
+        f"{resolved_base}/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    content = raw["choices"][0]["message"]["content"]
+    parsed = _parse_json_response(content)
+    u = raw.get("usage", {})
+    usage = {
+        "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
+        "completion_tokens": int(u.get("completion_tokens", 0) or 0),
+    }
+    items = parsed.get("items", []) if isinstance(parsed, dict) else []
+    return (items if isinstance(items, list) else []), usage
+
+
+def _call_batch_resilient(
+    caller: Callable[..., Tuple[List[Dict[str, Any]], Dict[str, int]]],
+    provider: str,
+    api_key: str,
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str,
+    max_retries: int,
+    base_url: str = "",
+    effort: str = "",
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """Calls caller on payload; if JSON decoding fails on a multi-sentence batch, bisects and retries halves."""
+    call_kwargs: Dict[str, Any] = {
+        "provider": provider,
+        "api_key": api_key,
+        "model": model,
+        "payload": payload,
+        "system_prompt": system_prompt,
+        "max_retries": max_retries,
+    }
+    if base_url:
+        call_kwargs["base_url"] = base_url
+    if effort:
+        call_kwargs["effort"] = effort
+
+    try:
+        return caller(**call_kwargs)
+    except json.JSONDecodeError as exc:
+        if len(payload) > 1:
+            mid = len(payload) // 2
+            left_items, left_u = _call_batch_resilient(
+                caller,
+                provider,
+                api_key,
+                model,
+                payload[:mid],
+                system_prompt,
+                max_retries,
+                base_url=base_url,
+                effort=effort,
+            )
+            right_items, right_u = _call_batch_resilient(
+                caller,
+                provider,
+                api_key,
+                model,
+                payload[mid:],
+                system_prompt,
+                max_retries,
+                base_url=base_url,
+                effort=effort,
+            )
+            return left_items + right_items, {
+                "prompt_tokens": left_u.get("prompt_tokens", 0) + right_u.get("prompt_tokens", 0),
+                "completion_tokens": left_u.get("completion_tokens", 0) + right_u.get("completion_tokens", 0),
+            }
+        sid = payload[0].get("id", "?") if payload else "?"
+        print(f"    [warn] JSON parse failed on single sentence {sid}: {exc}", file=sys.stderr)
+        return [], {"prompt_tokens": 0, "completion_tokens": 0}
+
+
+def _is_quota_or_auth_error(err: Exception) -> bool:
+    msg = str(err)
+    return (
+        "RESOURCE_EXHAUSTED" in msg
+        or "Individual quota reached" in msg
+        or "Authentication required" in msg
+    )
+
+
+def align_chapter_with_ai(
+    db_dir: pathlib.Path,
+    out_conn: sqlite3.Connection,
+    db_lock: threading.Lock,
+    book_code: str,
+    chapter_index: int,
+    lang: str,
+    provider: str,
+    api_key: str,
+    model: str,
+    batch_size: int = 10,
+    force: bool = False,
+    para_start: Optional[int] = None,
+    para_end: Optional[int] = None,
+    max_retries: int = 3,
+    llm_caller: Optional[Callable[..., Tuple[List[Dict[str, Any]], Dict[str, int]]]] = None,
+    dpd_lookup: Optional[DpdGlossaryLookup] = None,
+    base_url: str = "",
+    effort: str = "",
+) -> Dict[str, Any]:
+    raw_paras = load_chapter_sentences(
+        db_dir,
+        book_code,
+        chapter_index,
+        lang,
+        para_start=para_start,
+        para_end=para_end,
+        dpd_lookup=dpd_lookup,
+    )
+    if not raw_paras:
+        return {
+            "book": book_code,
+            "chapter": chapter_index,
+            "lang": lang,
+            "status": "empty",
+            "total": 0,
+            "aligned": 0,
+            "skipped": 0,
+            "repaired": 0,
+            "failed": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+        }
+
+    with db_lock:
+        existing_pack = read_existing_pack(out_conn, book_code, chapter_index, lang)
+
+    merged_paragraphs: Dict[str, List[Dict[str, Any]]] = {}
+    if existing_pack and isinstance(existing_pack.get("paragraphs"), dict):
+        for k, v in existing_pack["paragraphs"].items():
+            if isinstance(v, list):
+                merged_paragraphs[str(k)] = list(v)
+
+    existing_ai_by_id: Dict[str, Dict[str, Any]] = {}
+    if not force:
+        for pk, slist in merged_paragraphs.items():
+            for item in slist:
+                if isinstance(item, dict) and item.get("source") == "ai" and item.get("pairs"):
+                    existing_ai_by_id[f"p{pk}_l{item.get('line')}"] = item
+
+    target_sentences: List[Dict[str, Any]] = []
+    skipped = 0
+    for pk, slist in raw_paras.items():
+        for s in slist:
+            if s["id"] in existing_ai_by_id:
+                skipped += 1
+            else:
+                target_sentences.append(s)
+
+    total_in_scope = skipped + len(target_sentences)
+    if not target_sentences:
+        return {
+            "book": book_code,
+            "chapter": chapter_index,
+            "lang": lang,
+            "status": "cached",
+            "total": total_in_scope,
+            "aligned": skipped,
+            "skipped": skipped,
+            "repaired": 0,
+            "failed": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+        }
+
+    caller = llm_caller or call_llm_batch
+    llm_by_id: Dict[str, List[List[str]]] = {}
+    validated: Dict[str, Tuple[List[List[str]], Dict[str, Any]]] = {}
+    prompt_tokens = 0
+    completion_tokens = 0
+
+    def _checkpoint_validated_to_db() -> Tuple[int, float]:
+        for pk, slist in raw_paras.items():
+            existing_by_line = {
+                int(x.get("line", 0)): x for x in merged_paragraphs.get(pk, []) if isinstance(x, dict)
+            }
+            rebuilt_pk: List[Dict[str, Any]] = []
+            for s in slist:
+                sid = s["id"]
+                if sid in validated:
+                    pairs, m = validated[sid]
+                    rebuilt_pk.append({
+                        "line": s["line"],
+                        "pairs": pairs,
+                        "source": "ai",
+                        "coverage": m["coverage"],
+                    })
+                elif not force and s["line"] in existing_by_line and existing_by_line[s["line"]].get("source") == "ai":
+                    rebuilt_pk.append(existing_by_line[s["line"]])
+                else:
+                    rebuilt_pk.append({
+                        "line": s["line"],
+                        "pairs": [[s["trans"], ""]],
+                        "source": "unaligned",
+                        "coverage": 0.0,
+                    })
+            merged_paragraphs[pk] = rebuilt_pk
+
+        cov_sum_cp = 0.0
+        cov_cnt_cp = 0
+        aligned_cp = 0
+        for slist in merged_paragraphs.values():
+            for it in slist:
+                cov_sum_cp += float(it.get("coverage", 0.0) or 0.0)
+                cov_cnt_cp += 1
+                if it.get("source") == "ai":
+                    aligned_cp += 1
+        cov_cp = round(cov_sum_cp / cov_cnt_cp, 3) if cov_cnt_cp > 0 else 0.0
+        if aligned_cp > 0:
+            pack_cp = {
+                "source": "ai",
+                "model": model,
+                "provider": provider,
+                "coverage": cov_cp,
+                "paragraphs": merged_paragraphs,
+            }
+            with db_lock:
+                save_pack_to_db(out_conn, book_code, chapter_index, lang, pack_cp)
+        return aligned_cp, cov_cp
+
+    eff_batch = max(1, min(20, int(batch_size or 10)))
+    for i in range(0, len(target_sentences), eff_batch):
+        batch = target_sentences[i : i + eff_batch]
+        batch_by_id = {s["id"]: s for s in batch}
+        payload = []
+        for s in batch:
+            item: Dict[str, Any] = {"id": s["id"], "pali": s["pali"], "trans": s["trans"]}
+            if s.get("dpd_glossary"):
+                item["dpd_glossary"] = s["dpd_glossary"]
+            payload.append(item)
+
+        try:
+            items, usage = _call_batch_resilient(
+                caller=caller,
+                provider=provider,
+                api_key=api_key,
+                model=model,
+                payload=payload,
+                system_prompt=SYSTEM_PROMPT,
+                max_retries=max_retries,
+                base_url=base_url,
+                effort=effort,
+            )
+        except Exception as exc:
+            if _is_quota_or_auth_error(exc):
+                raise RuntimeError(f"QUOTA_OR_AUTH_STOP: {exc}") from exc
+            raise
+
+        prompt_tokens += usage.get("prompt_tokens", 0)
+        completion_tokens += usage.get("completion_tokens", 0)
+        newly_saved_this_batch = 0
+        for it in items:
+            if isinstance(it, dict) and it.get("id") and isinstance(it.get("pairs"), list):
+                sid = str(it["id"])
+                cleaned = sanitize_pairs(it["pairs"])
+                llm_by_id[sid] = cleaned
+                s_ref = batch_by_id.get(sid)
+                if s_ref and cleaned:
+                    m = compute_alignment_metrics(s_ref["pali"], s_ref["trans"], cleaned)
+                    if m["passed"]:
+                        validated[sid] = (cleaned, m)
+                        newly_saved_this_batch += 1
+
+        if newly_saved_this_batch > 0:
+            _checkpoint_validated_to_db()
+
+    # Collect any sentences that failed Pass 1 for Pass 2 repair retry
+    failed_for_repair: List[Tuple[Dict[str, Any], List[List[str]], str]] = []
+
+    for s in target_sentences:
+        if s["id"] in validated:
+            continue
+        cand = llm_by_id.get(s["id"], [])
+        if cand:
+            m = compute_alignment_metrics(s["pali"], s["trans"], cand)
+            failed_for_repair.append((s, cand, m["error_reason"]))
+        else:
+            failed_for_repair.append((s, [], "No pairs returned for this sentence ID."))
+
+    # Repair Pass 2 (1 automatic retry on failed sentences)
+    repaired = 0
+    if failed_for_repair:
+        repair_by_id: Dict[str, List[List[str]]] = {}
+        for i in range(0, len(failed_for_repair), eff_batch):
+            batch = failed_for_repair[i : i + eff_batch]
+            repair_payload = []
+            for s, prev_pairs, reason in batch:
+                item = {
+                    "id": s["id"],
+                    "pali": s["pali"],
+                    "trans": s["trans"],
+                    "previous_error": reason,
+                    "previous_pairs": prev_pairs,
+                }
+                if s.get("dpd_glossary"):
+                    item["dpd_glossary"] = s["dpd_glossary"]
+                repair_payload.append(item)
+            try:
+                items, usage = _call_batch_resilient(
+                    caller=caller,
+                    provider=provider,
+                    api_key=api_key,
+                    model=model,
+                    payload=repair_payload,
+                    system_prompt=REPAIR_SYSTEM_PROMPT,
+                    max_retries=max_retries,
+                    base_url=base_url,
+                    effort=effort,
+                )
+                prompt_tokens += usage.get("prompt_tokens", 0)
+                completion_tokens += usage.get("completion_tokens", 0)
+                for it in items:
+                    if isinstance(it, dict) and it.get("id") and isinstance(it.get("pairs"), list):
+                        repair_by_id[str(it["id"])] = sanitize_pairs(it["pairs"])
+            except Exception:
+                pass
+
+        for s, _, _ in failed_for_repair:
+            cand = repair_by_id.get(s["id"], [])
+            if cand:
+                m = compute_alignment_metrics(s["pali"], s["trans"], cand)
+                if m["passed"]:
+                    validated[s["id"]] = (cand, m)
+                    repaired += 1
+
+    # Rebuild affected paragraphs and commit to inline_nissaya.db
+    newly_aligned = 0
+    failed_final = 0
+    target_id_set = {s["id"] for s in target_sentences}
+
+    for pk, slist in raw_paras.items():
+        existing_by_line = {int(x.get("line", 0)): x for x in merged_paragraphs.get(pk, []) if isinstance(x, dict)}
+        rebuilt: List[Dict[str, Any]] = []
+        for s in slist:
+            sid = s["id"]
+            if sid in validated:
+                pairs, m = validated[sid]
+                newly_aligned += 1
+                rebuilt.append({
+                    "line": s["line"],
+                    "pairs": pairs,
+                    "source": "ai",
+                    "coverage": m["coverage"],
+                })
+            elif not force and s["line"] in existing_by_line and existing_by_line[s["line"]].get("source") == "ai":
+                rebuilt.append(existing_by_line[s["line"]])
+            else:
+                if sid in target_id_set:
+                    failed_final += 1
+                rebuilt.append({
+                    "line": s["line"],
+                    "pairs": [[s["trans"], ""]],
+                    "source": "unaligned",
+                    "coverage": 0.0,
+                })
+        merged_paragraphs[pk] = rebuilt
+
+    cov_sum = 0.0
+    cov_cnt = 0
+    aligned_total = 0
+    for slist in merged_paragraphs.values():
+        for it in slist:
+            cov_sum += float(it.get("coverage", 0.0) or 0.0)
+            cov_cnt += 1
+            if it.get("source") == "ai":
+                aligned_total += 1
+
+    pack = {
+        "source": "ai" if aligned_total > 0 else "unaligned",
+        "model": model,
+        "provider": provider,
+        "coverage": round(cov_sum / cov_cnt, 3) if cov_cnt > 0 else 0.0,
+        "paragraphs": merged_paragraphs,
+    }
+
+    if aligned_total > 0:
+        with db_lock:
+            save_pack_to_db(out_conn, book_code, chapter_index, lang, pack)
+
+    return {
+        "book": book_code,
+        "chapter": chapter_index,
+        "lang": lang,
+        "status": "aligned" if aligned_total > 0 else "failed",
+        "total": total_in_scope,
+        "aligned": newly_aligned + skipped,
+        "newly_aligned": newly_aligned,
+        "skipped": skipped,
+        "repaired": repaired,
+        "failed": failed_final,
+        "coverage": pack["coverage"],
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+    }
+
+
+def export_gemini_batch_jsonl(
+    db_dir: pathlib.Path,
+    out_db_path: pathlib.Path,
+    targets: List[Tuple[str, int, str]],
+    out_jsonl_path: pathlib.Path,
+    batch_size: int = 12,
+    force: bool = False,
+) -> Tuple[int, int]:
+    """Export Gemini Batch API JSONL requests (50% cost discount for large canon runs)."""
+    conn = init_inline_nissaya_db(out_db_path)
+    dpd = DpdGlossaryLookup(db_dir)
+    out_jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+    req_count = 0
+    sent_count = 0
+
+    with out_jsonl_path.open("w", encoding="utf-8") as fh:
+        for book_code, chap_idx, lang in targets:
+            raw_paras = load_chapter_sentences(db_dir, book_code, chap_idx, lang, dpd_lookup=dpd)
+            if not raw_paras:
+                continue
+            existing = None if force else read_existing_pack(conn, book_code, chap_idx, lang)
+            existing_ids = set()
+            if existing and isinstance(existing.get("paragraphs"), dict):
+                for pk, slist in existing["paragraphs"].items():
+                    for it in slist:
+                        if isinstance(it, dict) and it.get("source") == "ai":
+                            existing_ids.add(f"p{pk}_l{it.get('line')}")
+
+            pending = [
+                s
+                for slist in raw_paras.values()
+                for s in slist
+                if s["id"] not in existing_ids
+            ]
+            if not pending:
+                continue
+
+            for idx, i in enumerate(range(0, len(pending), batch_size)):
+                chunk = pending[i : i + batch_size]
+                payload = []
+                for s in chunk:
+                    item: Dict[str, Any] = {"id": s["id"], "pali": s["pali"], "trans": s["trans"]}
+                    if s.get("dpd_glossary"):
+                        item["dpd_glossary"] = s["dpd_glossary"]
+                    payload.append(item)
+
+                line_obj = {
+                    "key": f"{book_code}::{chap_idx}::{lang}::b{idx}",
+                    "request": {
+                        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                        "contents": [
+                            {"role": "user", "parts": [{"text": json.dumps(payload, ensure_ascii=False)}]}
+                        ],
+                        "generation_config": {
+                            "temperature": 0.1,
+                            "response_mime_type": "application/json",
+                        },
+                    },
+                }
+                fh.write(json.dumps(line_obj, ensure_ascii=False) + "\n")
+                req_count += 1
+                sent_count += len(chunk)
+
+    conn.close()
+    return req_count, sent_count
+
+
+def import_gemini_batch_jsonl(
+    db_dir: pathlib.Path,
+    out_db_path: pathlib.Path,
+    in_jsonl_path: pathlib.Path,
+    model: str = DEFAULT_MODELS["gemini"],
+    provider: str = "gemini",
+) -> Dict[str, int]:
+    """Import completed Gemini Batch API JSONL results, validate strictly, and save into inline_nissaya.db."""
+    conn = init_inline_nissaya_db(out_db_path)
+    grouped: Dict[Tuple[str, int, str], Dict[str, List[List[str]]]] = {}
+
+    with in_jsonl_path.open("r", encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line:
+                continue
+            obj = json.loads(line)
+            key = str(obj.get("key", ""))
+            key_parts = key.split("::")
+            if len(key_parts) < 3:
+                continue
+            bcode, chap_str, lang = key_parts[0], key_parts[1], key_parts[2]
+            chap_idx = int(chap_str)
+
+            resp = obj.get("response", {})
+            parts = resp.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
+            if not text.strip():
+                continue
+            try:
+                parsed = _parse_json_response(text)
+            except Exception:
+                continue
+
+            bucket = grouped.setdefault((bcode, chap_idx, lang), {})
+            for it in parsed.get("items", []):
+                if isinstance(it, dict) and it.get("id") and isinstance(it.get("pairs"), list):
+                    bucket[str(it["id"])] = sanitize_pairs(it["pairs"])
+
+    chapters_saved = 0
+    sentences_validated = 0
+    sentences_rejected = 0
+
+    for (bcode, chap_idx, lang), by_id in grouped.items():
+        raw_paras = load_chapter_sentences(db_dir, bcode, chap_idx, lang)
+        if not raw_paras:
+            continue
+        existing = read_existing_pack(conn, bcode, chap_idx, lang)
+        merged: Dict[str, List[Dict[str, Any]]] = {}
+        if existing and isinstance(existing.get("paragraphs"), dict):
+            for k, v in existing["paragraphs"].items():
+                if isinstance(v, list):
+                    merged[str(k)] = list(v)
+
+        for pk, slist in raw_paras.items():
+            prev_by_line = {int(x.get("line", 0)): x for x in merged.get(pk, []) if isinstance(x, dict)}
+            rebuilt = []
+            for s in slist:
+                cand = by_id.get(s["id"])
+                if cand:
+                    m = compute_alignment_metrics(s["pali"], s["trans"], cand)
+                    if m["passed"]:
+                        sentences_validated += 1
+                        rebuilt.append({
+                            "line": s["line"],
+                            "pairs": cand,
+                            "source": "ai",
+                            "coverage": m["coverage"],
+                        })
+                        continue
+                    sentences_rejected += 1
+                prev = prev_by_line.get(s["line"])
+                if prev and prev.get("source") == "ai":
+                    rebuilt.append(prev)
+                else:
+                    rebuilt.append({
+                        "line": s["line"],
+                        "pairs": [[s["trans"], ""]],
+                        "source": "unaligned",
+                        "coverage": 0.0,
+                    })
+            merged[pk] = rebuilt
+
+        cov_sum = sum(float(it.get("coverage", 0.0)) for sl in merged.values() for it in sl)
+        cov_cnt = sum(len(sl) for sl in merged.values())
+        aligned_cnt = sum(1 for sl in merged.values() for it in sl if it.get("source") == "ai")
+        if aligned_cnt > 0:
+            save_pack_to_db(
+                conn,
+                bcode,
+                chap_idx,
+                lang,
+                {
+                    "source": "ai",
+                    "model": model,
+                    "provider": provider,
+                    "coverage": round(cov_sum / cov_cnt, 3) if cov_cnt > 0 else 0.0,
+                    "paragraphs": merged,
+                },
+            )
+            chapters_saved += 1
+
+    conn.close()
+    return {
+        "chapters_saved": chapters_saved,
+        "sentences_validated": sentences_validated,
+        "sentences_rejected": sentences_rejected,
+    }
+
+
+def print_status(out_db_path: pathlib.Path) -> int:
+    if not out_db_path.exists():
+        print(f"Database does not exist yet: {out_db_path}")
+        return 0
+    conn = init_inline_nissaya_db(out_db_path)
+    rows = conn.execute(
+        """
+        SELECT
+            lang,
+            COUNT(DISTINCT book_code) AS books,
+            COUNT(*) AS chapters,
+            COALESCE(SUM(aligned_sentences), 0) AS aligned_sents,
+            COALESCE(SUM(total_sentences), 0) AS total_sents,
+            MAX(model) AS sample_model,
+            MAX(updated_at) AS last_updated
+        FROM inline_nissaya_packs
+        WHERE source IN ('ai', 'prebuilt')
+        GROUP BY lang
+        ORDER BY chapters DESC, lang ASC
+        """
+    ).fetchall()
+    conn.close()
+
+    size_kb = out_db_path.stat().st_size / 1024.0
+    print(f"Inline Nissaya DB: {out_db_path} ({size_kb:.1f} KB)")
+    if not rows:
+        print("  (0 aligned chapters stored yet)")
+        return 0
+
+    print(f"{'Lang':<12} {'Books':>6} {'Chapters':>9} {'Aligned/Total Sents':>22} {'Model':<28} {'Last Updated'}")
+    print("-" * 105)
+    for lang, books, chaps, aligned, total, model, updated in rows:
+        print(f"{lang:<12} {books:>6} {chaps:>9} {f'{aligned}/{total}':>22} {model:<28} {updated}")
+    return 0
+
+
+def run_self_test() -> int:
+    print("Running build_inline_nissaya_db.py self-test...")
+
+    # 1. DPD glossary extraction test on real dictionaries.db
+    sample_veranja_pali = (
+        "‘‘samaṇo khalu, bho, gotamo sakyaputto sakyakulā pabbajito "
+        "verañjāyaṃ viharati naḷerupucimandamūle mahatā bhikkhusaṅghena "
+        "saddhiṃ pañcamattehi bhikkhusatehi."
+    )
+    sample_veranja_trans = (
+        "“The ascetic Gotama, the Sakyan, who has gone forth from the Sakyan clan, "
+        "is dwelling at Verañjā, at the foot of the Nimba tree of Naḷeru, "
+        "together with a great Saṅgha of five hundred bhikkhus."
+    )
+    if (DEFAULT_DB_DIR / "dictionaries.db").exists():
+        dpd = DpdGlossaryLookup(DEFAULT_DB_DIR)
+        gloss = dpd.build_sentence_glossary(sample_veranja_pali)
+        assert "samaṇo" in gloss and "ascetic" in gloss["samaṇo"].lower(), f"Bad DPD gloss for samaṇo: {gloss.get('samaṇo')}"
+        assert "naḷerupucimandamūle" in gloss and "neem" in gloss["naḷerupucimandamūle"].lower(), f"Bad DPD gloss: {gloss.get('naḷerupucimandamūle')}"
+        assert "sakyakulā" in gloss and "sakyan" in gloss["sakyakulā"].lower()
+        assert "viharati" in gloss and "dwell" in gloss["viharati"].lower()
+
+    # 2. Anti-zipping validator MUST REJECT blind word-by-word zipping!
+    bad_zipped_pairs = sanitize_pairs([
+        ["“The", "samaṇo"],
+        ["ascetic", "khalu"],
+        ["Gotama, the", "bho"],
+        ["Sakyan,", "gotamo"],
+        ["who", "sakyaputto"],
+        ["has", "sakyakulā"],
+        ["gone", "pabbajito"],
+        ["forth", "verañjāyaṃ"],
+        ["from", "viharati"],
+        ["the", "naḷerupucimandamūle"],
+        ["Sakyan", "mahatā"],
+        ["clan,", "bhikkhusaṅghena"],
+        ["is", "saddhiṃ"],
+        ["dwelling", "pañcamattehi"],
+        ["at", "bhikkhusatehi."],
+        ["Verañjā, at the foot of the Nimba tree of Naḷeru, together with a great Saṅgha of five hundred bhikkhus.", ""],
+    ])
+    assert bad_zipped_pairs[14][1] == "bhikkhusatehi", "Trailing period should be stripped from Pāḷi span"
+    m_zipped = compute_alignment_metrics(sample_veranja_pali, sample_veranja_trans, bad_zipped_pairs)
+    assert m_zipped["passed"] is False, f"Validator MUST reject blind positional zipping! Got: {m_zipped}"
+    assert m_zipped["bad_function_pairs"] >= 5
+
+    # 3. Good semantic alignment MUST PASS
+    good_veranja_pairs = sanitize_pairs([
+        ["“The ascetic", "samaṇo"],
+        ["Gotama,", "gotamo"],
+        ["the Sakyan,", "sakyaputto"],
+        ["who has gone forth", "pabbajito"],
+        ["from the Sakyan clan,", "sakyakulā"],
+        ["is dwelling", "viharati"],
+        ["at Verañjā,", "verañjāyaṃ"],
+        ["at the foot of the Nimba tree of Naḷeru,", "naḷerupucimandamūle"],
+        ["together with", "saddhiṃ"],
+        ["a great Saṅgha", "mahatā bhikkhusaṅghena"],
+        ["of five hundred bhikkhus.", "pañcamattehi bhikkhusatehi"],
+    ])
+    m_veranja_good = compute_alignment_metrics(sample_veranja_pali, sample_veranja_trans, good_veranja_pairs)
+    assert m_veranja_good["passed"] is True, f"Good alignment should pass: {m_veranja_good}"
+    assert m_veranja_good["pali_grounded_pct"] == 100.0
+
+    # 4. Basic rendering & verbatim mismatch check
+    pali = "Tena samayena buddho bhagavā verañjāyaṃ viharati."
+    trans = "At that time, the Blessed One was dwelling at Verañjā."
+    good_pairs = [
+        ["At that time,", "tena samayena"],
+        ["the Blessed One", "buddho bhagavā"],
+        ["was dwelling", "viharati"],
+        ["at Verañjā.", "verañjāyaṃ"],
+    ]
+    m_good = compute_alignment_metrics(pali, trans, good_pairs)
+    assert m_good["passed"] is True
+    assert m_good["pali_grounded_pct"] == 100.0
+    rendered = render_inline_nissaya(good_pairs)
+    assert "At that time (tena samayena)," in rendered
+
+    bad_pairs = [["At that time,", "tena samayena"], ["the Buddha was dwelling.", "buddho viharati"]]
+    m_bad = compute_alignment_metrics(pali, trans, bad_pairs)
+    assert m_bad["passed"] is False
+    assert m_bad["exact_words_match"] is False
+
+    # 3. End-to-end DB write, repair retry, resume skip, and JSONL batch round-trip using real local DBs if available
+    with tempfile.TemporaryDirectory(prefix="inline_nissaya_selftest_") as td:
+        tmp_db = pathlib.Path(td) / "inline_nissaya.db"
+        conn = init_inline_nissaya_db(tmp_db)
+        save_pack_to_db(
+            conn,
+            "vin01m.mul",
+            0,
+            "en",
+            {
+                "source": "ai",
+                "model": "gemini-flash-lite-latest",
+                "provider": "gemini",
+                "coverage": 0.95,
+                "paragraphs": {
+                    "4": [{"line": 1, "pairs": good_pairs, "source": "ai", "coverage": 1.0}]
+                },
+            },
+        )
+        loaded = read_existing_pack(conn, "vin01m.mul", 0, "en")
+        assert loaded is not None
+        assert loaded["source"] == "ai"
+        assert loaded["alignedSentences"] == 1
+        assert loaded["paragraphs"]["4"][0]["pairs"] == good_pairs
+
+        # Test repair retry on live tipitaka.db if present
+        if (DEFAULT_DB_DIR / "tipitaka.db").exists() and (DEFAULT_DB_DIR / "translation_en.db").exists():
+            tmp_db2 = pathlib.Path(td) / "inline_nissaya_retry.db"
+            conn2 = init_inline_nissaya_db(tmp_db2)
+            call_count = {"n": 0}
+
+            def mock_llm(provider, api_key, model, payload, system_prompt, max_retries):
+                call_count["n"] += 1
+                items = []
+                for it in payload:
+                    if call_count["n"] == 1 and it == payload[0]:
+                        # Force verbatim failure on first sentence in pass 1 to verify repair retry
+                        items.append({"id": it["id"], "pairs": [["broken paraphrase", "tena"]]})
+                    else:
+                        first_pali = (normalize_words(it["pali"]) or [""])[0]
+                        items.append({"id": it["id"], "pairs": [[it["trans"], first_pali]]})
+                return items, {"prompt_tokens": 100, "completion_tokens": 50}
+
+            res = align_chapter_with_ai(
+                db_dir=DEFAULT_DB_DIR,
+                out_conn=conn2,
+                db_lock=threading.Lock(),
+                book_code="vin01m.mul",
+                chapter_index=0,
+                lang="en",
+                provider="gemini",
+                api_key="test-key",
+                model="gemini-flash-lite-latest",
+                batch_size=10,
+                para_start=4,
+                para_end=4,
+                llm_caller=mock_llm,
+            )
+            assert res["repaired"] == 1, f"Expected 1 repaired sentence, got {res}"
+            assert res["failed"] == 0, f"Expected 0 failed sentences, got {res}"
+
+            # Resume run must skip already-aligned sentences (0 new LLM calls)
+            prev_calls = call_count["n"]
+            res2 = align_chapter_with_ai(
+                db_dir=DEFAULT_DB_DIR,
+                out_conn=conn2,
+                db_lock=threading.Lock(),
+                book_code="vin01m.mul",
+                chapter_index=0,
+                lang="en",
+                provider="gemini",
+                api_key="test-key",
+                model="gemini-flash-lite-latest",
+                batch_size=10,
+                para_start=4,
+                para_end=4,
+                llm_caller=mock_llm,
+            )
+            assert res2["status"] == "cached", f"Expected cached status on resume, got {res2}"
+            assert call_count["n"] == prev_calls, "Resume should not fire any new LLM calls"
+            conn2.close()
+
+        conn.close()
+
+    # 5. Gemma detection + resilient JSON parser + batch bisection test
+    assert is_gemma_model("gemma-4-31b-it") is True
+    assert is_gemma_model("google/gemma-3-27b-it") is True
+    assert is_gemma_model("gemini-flash-lite-latest") is False
+
+    parsed_gemma = _parse_json_response('Here is the JSON:\n```json\n{"items": [{"id": "p1", "pairs": [["a", "b"],],}]}\n```')
+    assert parsed_gemma["items"][0]["id"] == "p1"
+
+    bisect_calls = {"n": 0}
+    def flaky_json_caller(provider, api_key, model, payload, system_prompt, max_retries):
+        bisect_calls["n"] += 1
+        if len(payload) > 1:
+            raise json.JSONDecodeError("bad json", "{", 0)
+        return [{"id": payload[0]["id"], "pairs": [["ok", "tena"]]}], {"prompt_tokens": 10, "completion_tokens": 5}
+
+    bi_items, bi_usage = _call_batch_resilient(
+        flaky_json_caller, "gemini", "k", "gemma-4-31b-it",
+        [{"id": "s1"}, {"id": "s2"}], SYSTEM_PROMPT, 0
+    )
+    assert len(bi_items) == 2 and bisect_calls["n"] == 3 and bi_usage["prompt_tokens"] == 20
+
+    # 6. agy CLI provider credential resolution & JSON envelope parser tests
+    assert resolve_credentials("agy", "") == ("agy", "")
+
+    agy_struct_stdout = json.dumps({
+        "conversation_id": "abc",
+        "status": "SUCCESS",
+        "response": '{"items":[{"id":"p1","pairs":[["Homage","namo"]]}]}',
+        "structured_output": {"items": [{"id": "p1", "pairs": [["Homage", "namo"]]}]},
+        "usage": {"input_tokens": 1200, "output_tokens": 45},
+    })
+    agy_items, agy_usage = _parse_agy_cli_output(agy_struct_stdout)
+    assert len(agy_items) == 1 and agy_items[0]["id"] == "p1"
+    assert agy_usage == {"prompt_tokens": 1200, "completion_tokens": 45}
+
+    agy_resp_stdout = json.dumps({
+        "status": "SUCCESS",
+        "response": '```json\n{"items":[{"id":"p2","pairs":[["at that time","tena samayena"]]}]}\n```',
+        "usage": {"input_tokens": 500, "output_tokens": 30},
+    })
+    agy_items2, agy_usage2 = _parse_agy_cli_output(agy_resp_stdout)
+    assert len(agy_items2) == 1 and agy_items2[0]["id"] == "p2"
+    assert agy_usage2 == {"prompt_tokens": 500, "completion_tokens": 30}
+
+    agy_result_stdout = json.dumps({
+        "result": '{"items":[{"id":"p3","pairs":[["the Blessed One","bhagavā"]]}]}',
+    })
+    agy_items3, _ = _parse_agy_cli_output(agy_result_stdout)
+    assert len(agy_items3) == 1 and agy_items3[0]["id"] == "p3"
+
+    agy_err_caught = False
+    try:
+        _parse_agy_cli_output(json.dumps({"status": "ERROR", "error": "quota exceeded"}))
+    except RuntimeError:
+        agy_err_caught = True
+    assert agy_err_caught is True
+
+    print("✓ All build_inline_nissaya_db.py self-tests passed!")
+    return 0
+
+
+def main() -> int:
+    load_dotenv_if_present()
+    parser = argparse.ArgumentParser(
+        description="Build server_api/db/inline_nissaya.db using AI model phrase alignment"
+    )
+    parser.add_argument("--db-dir", type=pathlib.Path, default=DEFAULT_DB_DIR, help="Directory containing tipitaka.db & translation_*.db")
+    parser.add_argument("--out-db", type=pathlib.Path, default=None, help="Output SQLite DB path (default: <db-dir>/inline_nissaya.db)")
+    parser.add_argument("--book", default="", help="Single book code (e.g. vin01m.mul)")
+    parser.add_argument("--books", default="", help="Comma-separated book codes")
+    parser.add_argument("--scope", choices=["mula", "att", "tik", "all"], default="", help="Book scope when --book/--books omitted")
+    parser.add_argument("--chapter", default="0", help="Chapter index, comma-separated indices, or 'all'")
+    parser.add_argument("--lang", default="en", help="Language code or comma-separated codes (e.g. en,vi)")
+    parser.add_argument("--para-start", type=int, default=None, help="Optional starting paragraph index")
+    parser.add_argument("--para-end", type=int, default=None, help="Optional ending paragraph index")
+    parser.add_argument("--provider", choices=["gemini", "vertex", "openrouter", "openai", "agy"], default=DEFAULT_PROVIDER)
+    parser.add_argument("--model", default="", help="Model name (e.g. gemini-flash-lite-latest, gemini-2.5-flash, gemma-4-31b-it, or agy model)")
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="low", help="Reasoning effort for --provider agy (default: low)")
+    parser.add_argument("--api-key", default="", help="API key (or read from GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY)")
+    parser.add_argument("--base-url", default="", help="Optional custom OpenAI-compatible base URL (e.g. http://localhost:11434/v1 for local Ollama/vLLM)")
+    parser.add_argument("--batch-size", type=int, default=10, help="Sentences per AI API call (default: 10)")
+    parser.add_argument("--workers", type=int, default=1, help="Concurrent chapter workers (default: 1)")
+    parser.add_argument("--max-retries", type=int, default=3, help="Max retries on 429/5xx errors")
+    parser.add_argument("--force", action="store_true", help="Re-align even if already stored in inline_nissaya.db")
+    parser.add_argument("--dry-run", action="store_true", help="Estimate chapters, sentences, tokens, and cost without API calls")
+    parser.add_argument("--status", action="store_true", help="Show summary of aligned data in inline_nissaya.db")
+    parser.add_argument("--export-batch-jsonl", type=pathlib.Path, default=None, help="Export Gemini Batch API JSONL file")
+    parser.add_argument("--import-batch-jsonl", type=pathlib.Path, default=None, help="Import Gemini Batch API JSONL results into inline_nissaya.db")
+    parser.add_argument("--self-test", action="store_true", help="Run built-in unit tests")
+    args = parser.parse_args()
+
+    if args.self_test:
+        return run_self_test()
+
+    out_db_path = args.out_db or (args.db_dir / "inline_nissaya.db")
+
+    if args.status:
+        return print_status(out_db_path)
+
+    if args.import_batch_jsonl:
+        model = args.model or DEFAULT_MODELS.get(args.provider, DEFAULT_MODELS["gemini"])
+        stats = import_gemini_batch_jsonl(
+            args.db_dir, out_db_path, args.import_batch_jsonl, model=model, provider=args.provider
+        )
+        print(
+            f"✓ Imported Gemini Batch results into {out_db_path}: "
+            f"chapters_saved={stats['chapters_saved']}, "
+            f"validated={stats['sentences_validated']}, rejected={stats['sentences_rejected']}"
+        )
+        return 0
+
+    langs = [l.strip().lower() for l in args.lang.split(",") if l.strip()]
+    if not langs:
+        print("Error: specify at least one --lang", file=sys.stderr)
+        return 1
+
+    books_filter: Optional[List[str]] = None
+    if args.book or args.books:
+        raw_books = [b.strip() for b in (args.books or args.book).split(",") if b.strip()]
+        books_filter = raw_books
+    elif not args.scope:
+        print("Error: specify --book <code|...>, --books ..., or --scope mula|att|tik|all", file=sys.stderr)
+        return 1
+
+    chapters_filter: Optional[List[int]] = None
+    if args.chapter.strip().lower() != "all":
+        chapters_filter = [int(c.strip()) for c in args.chapter.split(",") if c.strip()]
+
+    targets: List[Tuple[str, int, str]] = []
+    for lang in langs:
+        pairs = list_target_chapters(
+            args.db_dir,
+            lang,
+            books_filter=books_filter,
+            scope=args.scope or None,
+            chapters_filter=chapters_filter,
+        )
+        for bcode, cidx in pairs:
+            targets.append((bcode, cidx, lang))
+
+    if not targets:
+        print("No matching chapters found.", file=sys.stderr)
+        return 1
+
+    if args.export_batch_jsonl:
+        reqs, sents = export_gemini_batch_jsonl(
+            args.db_dir,
+            out_db_path,
+            targets,
+            args.export_batch_jsonl,
+            batch_size=args.batch_size,
+            force=args.force,
+        )
+        print(
+            f"✓ Exported {reqs} Gemini Batch API requests ({sents} sentences) to {args.export_batch_jsonl}"
+        )
+        return 0
+
+    if args.dry_run:
+        conn = init_inline_nissaya_db(out_db_path)
+        dpd = DpdGlossaryLookup(args.db_dir)
+        total_sents = 0
+        pending_sents = 0
+        cached_chaps = 0
+        est_input_chars = 0
+        est_output_chars = 0
+
+        for bcode, cidx, lang in targets:
+            raw_paras = load_chapter_sentences(
+                args.db_dir,
+                bcode,
+                cidx,
+                lang,
+                para_start=args.para_start,
+                para_end=args.para_end,
+                dpd_lookup=dpd,
+            )
+            existing = None if args.force else read_existing_pack(conn, bcode, cidx, lang)
+            existing_ids = set()
+            if existing and isinstance(existing.get("paragraphs"), dict):
+                for pk, slist in existing["paragraphs"].items():
+                    for it in slist:
+                        if isinstance(it, dict) and it.get("source") == "ai":
+                            existing_ids.add(f"p{pk}_l{it.get('line')}")
+
+            chap_total = 0
+            chap_pending = 0
+            for slist in raw_paras.values():
+                for s in slist:
+                    chap_total += 1
+                    if s["id"] not in existing_ids:
+                        chap_pending += 1
+                        gloss_len = len(json.dumps(s.get("dpd_glossary") or {}, ensure_ascii=False))
+                        est_input_chars += len(s["pali"]) + len(s["trans"]) + gloss_len + 60
+                        est_output_chars += int((len(s["pali"]) + len(s["trans"])) * 1.45) + 40
+            total_sents += chap_total
+            pending_sents += chap_pending
+            if chap_total > 0 and chap_pending == 0:
+                cached_chaps += 1
+
+        conn.close()
+        est_batches = (pending_sents + args.batch_size - 1) // args.batch_size if pending_sents else 0
+        est_in_tok = int((est_input_chars + est_batches * len(SYSTEM_PROMPT)) / 3.8)
+        est_out_tok = int(est_output_chars / 3.8)
+        # Gemini 2.5/3 Flash-Lite rough pricing ($0.10 / 1M in, $0.40 / 1M out; Batch API 50% off)
+        est_usd_rt = (est_in_tok / 1_000_000) * 0.10 + (est_out_tok / 1_000_000) * 0.40
+        est_usd_batch = est_usd_rt * 0.5
+
+        print(f"DRY RUN — target DB: {out_db_path}")
+        print(f"  Chapters matched   : {len(targets)} ({cached_chaps} already aligned in DB)")
+        print(f"  Sentences total    : {total_sents} ({pending_sents} pending AI alignment)")
+        print(f"  Estimated API calls: {est_batches} (batch_size={args.batch_size})")
+        print(f"  Estimated tokens   : ~{est_in_tok:,} input / ~{est_out_tok:,} output")
+        print(f"  Est. Flash-Lite USD: ~${est_usd_rt:.4f} real-time  |  ~${est_usd_batch:.4f} Gemini Batch API (50% off)")
+        return 0
+
+    provider, api_key = resolve_credentials(args.provider, args.api_key)
+    if provider == "agy":
+        if not resolve_agy_binary():
+            print("Error: 'agy' CLI not found in PATH or ~/.local/bin/agy.", file=sys.stderr)
+            return 1
+    elif not api_key and not args.base_url:
+        print(
+            f"Error: No API key found for provider '{provider}'. "
+            "Pass --api-key, --base-url (for local Ollama/vLLM), --provider agy, or set GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY.",
+            file=sys.stderr,
+        )
+        return 1
+
+    model = args.model or DEFAULT_MODELS.get(provider, DEFAULT_MODELS["gemini"])
+    effort = args.effort if provider == "agy" else ""
+    out_conn = init_inline_nissaya_db(out_db_path)
+    dpd_lookup = DpdGlossaryLookup(args.db_dir)
+    db_lock = threading.Lock()
+
+    t0 = time.time()
+    effort_info = f", effort={effort}" if effort else ""
+    print(
+        f"Aligning {len(targets)} chapter(s) -> {out_db_path} "
+        f"[provider={provider}, model={model}{effort_info}, batch={args.batch_size}, workers={args.workers}, dpd_glossary={'on' if dpd_lookup.enabled else 'off'}]"
+    )
+
+    totals = {
+        "aligned_chaps": 0,
+        "cached_chaps": 0,
+        "failed_chaps": 0,
+        "aligned_sents": 0,
+        "repaired_sents": 0,
+        "failed_sents": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+    }
+
+    def _run_one(target: Tuple[str, int, str]) -> Dict[str, Any]:
+        bcode, cidx, lang = target
+        return align_chapter_with_ai(
+            db_dir=args.db_dir,
+            out_conn=out_conn,
+            db_lock=db_lock,
+            book_code=bcode,
+            chapter_index=cidx,
+            lang=lang,
+            provider=provider,
+            api_key=api_key,
+            model=model,
+            batch_size=args.batch_size,
+            force=args.force,
+            para_start=args.para_start,
+            para_end=args.para_end,
+            max_retries=args.max_retries,
+            dpd_lookup=dpd_lookup,
+            base_url=args.base_url,
+            effort=effort,
+        )
+
+    workers = max(1, min(16, int(args.workers or 1)))
+    done = 0
+    quota_stopped = False
+    if workers == 1:
+        for t in targets:
+            try:
+                res = _run_one(t)
+            except Exception as exc:
+                res = {
+                    "book": t[0],
+                    "chapter": t[1],
+                    "lang": t[2],
+                    "status": f"error: {exc}",
+                    "total": 0,
+                    "aligned": 0,
+                    "repaired": 0,
+                    "failed": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                }
+                if _is_quota_or_auth_error(exc):
+                    quota_stopped = True
+            done += 1
+            _record_and_log(res, done, len(targets), totals)
+            if quota_stopped:
+                print("  [stop] Quota/auth limit reached — stopping early (all completed batches are saved in inline_nissaya.db).", file=sys.stderr)
+                break
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(_run_one, t): t for t in targets}
+            for fut in concurrent.futures.as_completed(futs):
+                bcode, cidx, lang = futs[fut]
+                done += 1
+                try:
+                    res = fut.result()
+                except Exception as exc:
+                    res = {
+                        "book": bcode,
+                        "chapter": cidx,
+                        "lang": lang,
+                        "status": f"error: {exc}",
+                        "total": 0,
+                        "aligned": 0,
+                        "repaired": 0,
+                        "failed": 0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                    }
+                    if _is_quota_or_auth_error(exc):
+                        quota_stopped = True
+                _record_and_log(res, done, len(targets), totals)
+                if quota_stopped:
+                    for pending_fut in futs:
+                        pending_fut.cancel()
+                    print("  [stop] Quota/auth limit reached — cancelling remaining chapters (all completed batches are saved in inline_nissaya.db).", file=sys.stderr)
+                    break
+
+    out_conn.close()
+    elapsed = time.time() - t0
+    print(
+        f"\n✓ Done in {elapsed:.1f}s | aligned_chapters={totals['aligned_chaps']} "
+        f"cached={totals['cached_chaps']} errors={totals['failed_chaps']} | "
+        f"sentences_aligned={totals['aligned_sents']} repaired={totals['repaired_sents']} "
+        f"failed={totals['failed_sents']} | "
+        f"tokens={totals['prompt_tokens']:,}in/{totals['completion_tokens']:,}out"
+    )
+    return 0
+
+
+def _record_and_log(res: Dict[str, Any], done: int, total: int, totals: Dict[str, int]) -> None:
+    st = res.get("status", "")
+    if st == "cached":
+        totals["cached_chaps"] += 1
+    elif st == "aligned":
+        totals["aligned_chaps"] += 1
+    elif st != "empty":
+        totals["failed_chaps"] += 1
+
+    totals["aligned_sents"] += int(res.get("newly_aligned", 0) or 0)
+    totals["repaired_sents"] += int(res.get("repaired", 0) or 0)
+    totals["failed_sents"] += int(res.get("failed", 0) or 0)
+    totals["prompt_tokens"] += int(res.get("prompt_tokens", 0) or 0)
+    totals["completion_tokens"] += int(res.get("completion_tokens", 0) or 0)
+
+    print(
+        f"  [{done}/{total}] {res['book']} ch{res['chapter']} ({res['lang']}): {st} | "
+        f"aligned={res.get('aligned', 0)}/{res.get('total', 0)} "
+        f"(repaired={res.get('repaired', 0)}, failed={res.get('failed', 0)})"
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
