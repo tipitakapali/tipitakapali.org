@@ -1698,9 +1698,9 @@ def _call_gemini_live_once(
     user_json = json.dumps(payload, ensure_ascii=False)
     live_system_prompt = (
         system_prompt
-        + "\n\nCRITICAL LIVE-SESSION INSTRUCTION:\n"
-        "You MUST immediately call the `submit_alignments` tool with the complete `items` array for ALL input sentences. "
-        "Do NOT speak, explain, or read the JSON aloud — ONLY call `submit_alignments`."
+        + "\n\nLIVE TOOL INSTRUCTION:\n"
+        "You MUST ALWAYS respond to every user prompt by calling the `submit_alignments` tool "
+        "with the complete `items` array covering EVERY input sentence."
     )
     ws = _StdlibWebSocket.connect(host, 443, path, timeout=float(timeout))
     try:
@@ -1720,6 +1720,7 @@ def _call_gemini_live_once(
                             {
                                 "name": "submit_alignments",
                                 "description": "Submit the completed Pali-to-Translation phrase alignments for all input sentences.",
+                                "behavior": "BLOCKING",
                                 "parameters": GEMINI_RESPONSE_SCHEMA,
                             }
                         ]
@@ -1757,9 +1758,16 @@ def _call_gemini_live_once(
 
         text_chunks: List[str] = []
         transcript_chunks: List[str] = []
+        seen_events: List[str] = []
         usage: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
         while True:
             msg = json.loads(ws.recv_message())
+            if len(seen_events) < 20:
+                ev_desc = ",".join(sorted(msg.keys()))
+                sc_dbg = msg.get("serverContent")
+                if isinstance(sc_dbg, dict):
+                    ev_desc += f"[sc:{','.join(sorted(sc_dbg.keys()))}]"
+                seen_events.append(ev_desc)
             if "error" in msg:
                 raise RuntimeError(f"Gemini Live API error: {msg['error']}")
             um = msg.get("usageMetadata")
@@ -1782,7 +1790,16 @@ def _call_gemini_live_once(
                 mt = sc.get("modelTurn")
                 if isinstance(mt, dict):
                     for part in mt.get("parts") or []:
-                        if isinstance(part, dict) and isinstance(part.get("text"), str) and not part.get("thought"):
+                        if not isinstance(part, dict):
+                            continue
+                        fc_part = part.get("functionCall")
+                        if isinstance(fc_part, dict) and fc_part.get("name") == "submit_alignments":
+                            args = fc_part.get("args")
+                            if isinstance(args, str):
+                                args = _parse_json_response(args)
+                            if isinstance(args, dict) and isinstance(args.get("items"), list):
+                                return args["items"], usage
+                        if isinstance(part.get("text"), str) and not part.get("thought"):
                             text_chunks.append(part["text"])
                 ot = sc.get("outputTranscription")
                 if isinstance(ot, dict) and isinstance(ot.get("text"), str):
@@ -1792,7 +1809,10 @@ def _call_gemini_live_once(
 
         raw_text = "".join(text_chunks).strip() or "".join(transcript_chunks).strip()
         if not raw_text:
-            raise RuntimeError("Gemini Live API returned neither submit_alignments toolCall nor text")
+            raise RuntimeError(
+                "Gemini Live API returned neither submit_alignments toolCall nor text "
+                f"(events={seen_events})"
+            )
         parsed = _parse_json_response(raw_text)
         items = parsed.get("items", []) if isinstance(parsed, dict) else []
         return (items if isinstance(items, list) else []), usage
@@ -3055,6 +3075,7 @@ def run_self_test() -> int:
                 assert setup_req["setup"]["model"] == "models/gemini-4-live"
                 assert setup_req["setup"]["generationConfig"]["responseModalities"] == ["AUDIO"]
                 assert setup_req["setup"]["tools"][0]["functionDeclarations"][0]["name"] == "submit_alignments"
+                assert setup_req["setup"]["tools"][0]["functionDeclarations"][0]["behavior"] == "BLOCKING"
                 _srv_send_text(s_lsrv, json.dumps({"setupComplete": {}}))
                 client_req = json.loads(ws_srv_live.recv_message())
                 assert client_req["clientContent"]["turnComplete"] is True
