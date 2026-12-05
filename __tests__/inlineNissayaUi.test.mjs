@@ -501,41 +501,12 @@ test('resolveClickTransContext + extractWordAtOffset overrides surrounding data-
   assert.equal(myanmarPaliWord.word, 'ဝေရဉ္ဇာယံ');
 });
 
-test('ChapterBlock renders compact Inline Nissaya learner bar online and hides AI Align offline', () => {
+test('ChapterBlock does not render reader-inissaya-bar on the text in nissayaMode (online or offline)', () => {
   const prevOffline = process.env.NEXT_PUBLIC_OFFLINE_APP;
   const sampleHtml = '<p class="bodytext" data-para="1" data-pindex="0">Evaṃ me sutaṃ.</p>';
 
   try {
     process.env.NEXT_PUBLIC_OFFLINE_APP = 'false';
-    const unalignedExports = loadReaderViewExports({
-      cachedInlineNissaya: { langs: { en: { source: 'unaligned', aligned: false, paragraphs: {} } } },
-    });
-    const unalignedMarkup = renderToStaticMarkup(
-      React.createElement(unalignedExports.ChapterBlock, {
-        chapter: { chapter_index: 0, title: 'Verañjakaṇḍaṃ' },
-        bookCode: 'vin01m.mul',
-        html: sampleHtml,
-        isLoading: false,
-        onVisible: () => {},
-        isCurrentOrTarget: true,
-        paliScript: 'roman',
-        activeLangs: ['en'],
-        orderedLayers: [
-          { id: 'pali', type: 'pali' },
-          { id: 'english', type: 'trans', lang: 'en' },
-        ],
-        isPaliEnabled: true,
-        translationDisplayMode: 'stack',
-        sentenceMode: true,
-        nissayaMode: true,
-        showBookLinks: false,
-      })
-    );
-    assert.match(unalignedMarkup, /reader-inissaya-bar/);
-    assert.match(unalignedMarkup, /Inline Nissaya · Not Yet Aligned/);
-    assert.match(unalignedMarkup, /Align Chapter with AI/);
-
-    // AI Aligned badge (with persisted paragraphs)
     const aiExports = loadReaderViewExports({
       cachedInlineNissaya: {
         langs: {
@@ -565,13 +536,12 @@ test('ChapterBlock renders compact Inline Nissaya learner bar online and hides A
         showBookLinks: false,
       })
     );
-    assert.match(aiMarkup, /Inline Nissaya · AI Aligned/);
-    assert.match(aiMarkup, /Re-align with AI/);
+    assert.doesNotMatch(aiMarkup, /reader-inissaya-bar/);
+    assert.doesNotMatch(aiMarkup, /reader-inissaya-enhance-btn/);
 
-    // Offline hides AI Align button
     process.env.NEXT_PUBLIC_OFFLINE_APP = 'true';
     const offlineMarkup = renderToStaticMarkup(
-      React.createElement(unalignedExports.ChapterBlock, {
+      React.createElement(aiExports.ChapterBlock, {
         chapter: { chapter_index: 0, title: 'Verañjakaṇḍaṃ' },
         bookCode: 'vin01m.mul',
         html: sampleHtml,
@@ -588,29 +558,7 @@ test('ChapterBlock renders compact Inline Nissaya learner bar online and hides A
         showBookLinks: false,
       })
     );
-    assert.match(offlineMarkup, /reader-inissaya-bar/);
-    assert.doesNotMatch(offlineMarkup, /Align Chapter with AI/);
-
-    // When nissayaMode=false, learner bar is NOT rendered
-    const sentenceMarkup = renderToStaticMarkup(
-      React.createElement(unalignedExports.ChapterBlock, {
-        chapter: { chapter_index: 0, title: 'Verañjakaṇḍaṃ' },
-        bookCode: 'vin01m.mul',
-        html: sampleHtml,
-        isLoading: false,
-        onVisible: () => {},
-        isCurrentOrTarget: true,
-        paliScript: 'roman',
-        activeLangs: ['en'],
-        orderedLayers: [{ id: 'english', type: 'trans', lang: 'en' }],
-        isPaliEnabled: false,
-        translationDisplayMode: 'stack',
-        sentenceMode: true,
-        nissayaMode: false,
-        showBookLinks: false,
-      })
-    );
-    assert.doesNotMatch(sentenceMarkup, /reader-inissaya-bar/);
+    assert.doesNotMatch(offlineMarkup, /reader-inissaya-bar/);
   } finally {
     if (prevOffline === undefined) delete process.env.NEXT_PUBLIC_OFFLINE_APP;
     else process.env.NEXT_PUBLIC_OFFLINE_APP = prevOffline;

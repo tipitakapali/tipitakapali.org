@@ -39,6 +39,8 @@ Usage examples:
 
 import argparse
 import concurrent.futures
+import fcntl
+import hashlib
 import json
 import os
 import pathlib
@@ -52,9 +54,10 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
@@ -107,8 +110,16 @@ FIX THE EXACT ERROR:
 {"items": [{"id": "...", "pairs": [["target phrase", "pali phrase"], ...]}]}"""
 
 
-def load_dotenv_if_present() -> None:
-    for candidate in (ROOT_DIR / "server_api" / ".env", ROOT_DIR / ".env"):
+def load_dotenv_if_present(extra_env_file: Optional[pathlib.Path] = None) -> None:
+    candidates: List[pathlib.Path] = []
+    if extra_env_file is not None:
+        candidates.append(extra_env_file)
+    candidates.extend([
+        pathlib.Path.cwd() / ".env",
+        ROOT_DIR / "server_api" / ".env",
+        ROOT_DIR / ".env",
+    ])
+    for candidate in candidates:
         if not candidate.exists():
             continue
         for raw_line in candidate.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -120,6 +131,514 @@ def load_dotenv_if_present() -> None:
             v = v.strip().strip('"').strip("'")
             if k and k not in os.environ:
                 os.environ[k] = v
+
+
+# ══════════════════════════════════════════════════════════════════
+# Telegram notifications & VPS Multi-Key Rotation (matches ai_client.py)
+# ══════════════════════════════════════════════════════════════════
+
+RATE_WINDOW_SECONDS = 60
+DEFAULT_RPM_LIMIT = int(os.environ.get("AI_RPM_LIMIT", "3"))
+DEFAULT_TPM_LIMIT = int(os.environ.get("AI_TPM_LIMIT", "250000"))
+DEFAULT_MODEL_QUOTAS: Dict[str, Dict[str, int]] = {
+    "gemini-flash-lite-latest": {"rpm": 14, "tpm": 240_000, "rpd": 495},
+    "gemini-3.1-flash-lite": {"rpm": 14, "tpm": 240_000, "rpd": 495},
+    "gemini-4-hydrogen": {"rpm": 4, "tpm": 240_000, "rpd": 19},
+    "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 19},
+    "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 19},
+}
+DEFAULT_GEMINI_FALLBACK_CHAIN = [
+    m.strip()
+    for m in os.environ.get(
+        "GEMINI_MODELS",
+        "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash",
+    ).split(",")
+    if m.strip()
+]
+
+
+def _pt_day_key() -> str:
+    """Google AI Studio free-tier RPD resets at midnight Pacific Time (UTC-8)."""
+    pt_now = datetime.now(timezone.utc) - timedelta(hours=8)
+    return pt_now.strftime("%Y-%m-%d")
+
+
+def _seconds_until_pt_midnight() -> float:
+    pt_now = datetime.now(timezone.utc) - timedelta(hours=8)
+    next_mid = (pt_now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(30.0, (next_mid - pt_now).total_seconds())
+
+
+def _limits_for_model(
+    model: str,
+    rpm_override: Optional[int] = None,
+    tpm_override: Optional[int] = None,
+    rpd_override: Optional[int] = None,
+) -> Tuple[int, int, int]:
+    profile = DEFAULT_MODEL_QUOTAS.get(str(model or "").strip(), {})
+    rpm = rpm_override if rpm_override is not None else profile.get("rpm", DEFAULT_RPM_LIMIT)
+    tpm = tpm_override if tpm_override is not None else profile.get("tpm", DEFAULT_TPM_LIMIT)
+    rpd = rpd_override if rpd_override is not None else profile.get("rpd", 0)
+    return max(1, int(rpm)), max(1000, int(tpm)), max(0, int(rpd))
+
+
+def send_telegram(message: str) -> None:
+    """Fire-and-forget Telegram notification using TELEGRAM_TOKEN & TELEGRAM_CHAT_ID."""
+    try:
+        token = os.environ.get("TELEGRAM_TOKEN", "").strip()
+        chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        if not token or not chat_id:
+            return
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        data = urllib.parse.urlencode({
+            "chat_id": chat_id,
+            "text": message,
+            "parse_mode": "HTML",
+        }).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method="POST")
+        with urllib.request.urlopen(req, timeout=10):
+            pass
+    except Exception:
+        pass
+
+
+def estimate_tokens(text: str) -> int:
+    return len(str(text or "")) // 4
+
+
+def _key_id(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _key_state_file(model: str, override_base: Optional[str] = None) -> str:
+    safe_model = re.sub(r"[^\w\-.]", "_", model or "default")
+    base = override_base or os.environ.get("AI_KEY_STATE_FILE")
+    if base:
+        root, ext = os.path.splitext(base)
+        return f"{root}_{safe_model}{ext or '.json'}"
+    return os.path.join(tempfile.gettempdir(), f"gemini_key_rate_state_{safe_model}.json")
+
+
+class AllKeysExhaustedError(RuntimeError):
+    """Raised when every configured Gemini API key has been permanently removed or 429-parked."""
+
+
+class KeyRotator:
+    """
+    Thread-safe & cross-process-safe round-robin Gemini API key rotator
+    with per-key rolling 60s RPM/TPM budget and per-(model, key) 429 strike parking.
+    """
+
+    def __init__(
+        self,
+        keys: List[str],
+        rpm_limit: Optional[int] = None,
+        tpm_limit: Optional[int] = None,
+        rpd_limit: Optional[int] = None,
+        labels: Optional[Dict[str, str]] = None,
+        state_file_override: Optional[str] = None,
+    ):
+        self._lock = threading.Lock()
+        if not keys:
+            raise RuntimeError(
+                "No Gemini API keys configured. "
+                "Set GEMINI_KEY_<N> / GEMINI_API_KEY env vars or pass --api-keys."
+            )
+        self._keys = list(keys)
+        self._index = 0
+        self._model_index = 0
+        self._rpm_override = max(1, int(rpm_limit)) if rpm_limit is not None else None
+        self._tpm_override = max(1000, int(tpm_limit)) if tpm_limit is not None else None
+        self._rpd_override = max(0, int(rpd_limit)) if rpd_limit is not None else None
+        self._state_file_override = state_file_override
+        self._strikes429: Dict[str, Dict[str, int]] = {}
+        self._dead_for_model: Dict[str, set] = {}
+        self._labels = dict(labels) if labels else {k: f"key#{i + 1}" for i, k in enumerate(self._keys)}
+
+    def _state_path(self, model: str) -> str:
+        return _key_state_file(model, self._state_file_override)
+
+    def _label(self, key: str) -> str:
+        return self._labels.get(key, _key_id(key))
+
+    def remaining_key_count(self) -> int:
+        with self._lock:
+            return len(self._keys)
+
+    def mark_429(self, key: str, model: str) -> bool:
+        kid = _key_id(key)
+        label = self._label(key)
+        with self._lock:
+            counts = self._strikes429.setdefault(model, {})
+            counts[kid] = counts.get(kid, 0) + 1
+            n = counts[kid]
+            if n >= 3:
+                self._dead_for_model.setdefault(model, set()).add(kid)
+                print(
+                    f"[Gemini] {label} hit 3x 429 on {model} — parking it for this model.",
+                    file=sys.stderr,
+                )
+                return True
+        print(f"[Gemini] {label} 429 strike {n}/3 on {model}.", file=sys.stderr)
+        return False
+
+    def acquire(self, estimated_tokens: int = 0, model: str = "default") -> str:
+        self._sync_dead_keys(model)
+        while True:
+            with self._lock:
+                if not self._keys:
+                    raise AllKeysExhaustedError("All Gemini API keys exhausted.")
+                dead_here = self._dead_for_model.get(model, set())
+                keys_snapshot = [k for k in self._keys if _key_id(k) not in dead_here]
+                start_index = self._index
+            if not keys_snapshot:
+                raise AllKeysExhaustedError(
+                    f"All keys 429-parked for model {model} (keys still live for other models)."
+                )
+
+            key, wait_seconds = self._try_reserve(keys_snapshot, start_index, estimated_tokens, model)
+            if key is not None:
+                with self._lock:
+                    if key in self._keys:
+                        self._index = (self._keys.index(key) + 1) % len(self._keys)
+                return key
+
+            wait_seconds = max(wait_seconds, 1.0)
+            time.sleep(wait_seconds)
+            self._sync_dead_keys(model)
+
+    def reset_429_state(self) -> None:
+        with self._lock:
+            self._strikes429.clear()
+            self._dead_for_model.clear()
+
+    def acquire_from_pool(self, pool: "ModelPool", estimated_tokens: int = 0) -> Tuple[str, str]:
+        """
+        Rotate across ALL live models in `pool` and all live keys.
+        Immediately picks another model if the current model is at its RPM/TPM cap
+        or has exhausted its daily RPD; only sleeps if EVERY model is temporarily at RPM/TPM.
+        """
+        while True:
+            models = pool.remaining()
+            if not models:
+                raise AllKeysExhaustedError("All Gemini models exhausted daily RPD or 429-parked.")
+
+            with self._lock:
+                if not self._keys:
+                    raise AllKeysExhaustedError("All Gemini API keys exhausted.")
+                m_start = self._model_index % len(models)
+
+            min_wait: Optional[float] = None
+            for offset in range(len(models)):
+                m = models[(m_start + offset) % len(models)]
+                self._sync_dead_keys(m)
+                with self._lock:
+                    dead_here = self._dead_for_model.get(m, set())
+                    keys_snapshot = [k for k in self._keys if _key_id(k) not in dead_here]
+                    k_start = self._index
+                if not keys_snapshot:
+                    pool.disable(m)
+                    continue
+
+                key, wait_s, rpd_exhausted = self._try_reserve_detailed(
+                    keys_snapshot, k_start, estimated_tokens, m
+                )
+                if key is not None:
+                    with self._lock:
+                        if key in self._keys:
+                            self._index = (self._keys.index(key) + 1) % len(self._keys)
+                        self._model_index = (m_start + offset + 1) % max(1, len(models))
+                    return key, m
+
+                if rpd_exhausted:
+                    print(
+                        f"[Quota] {m} reached daily RPD limit across all keys — disabling for today.",
+                        file=sys.stderr,
+                    )
+                    pool.disable(m)
+                    continue
+
+                if min_wait is None or wait_s < min_wait:
+                    min_wait = wait_s
+
+            if not pool.remaining():
+                raise AllKeysExhaustedError("All Gemini models exhausted daily RPD or 429-parked.")
+            time.sleep(max(min_wait if min_wait is not None else 1.0, 1.0))
+
+    def _try_reserve(
+        self,
+        keys: List[str],
+        start_index: int,
+        estimated_tokens: int,
+        model: str = "default",
+    ) -> Tuple[Optional[str], float]:
+        key, wait_s, _ = self._try_reserve_detailed(keys, start_index, estimated_tokens, model)
+        return key, wait_s
+
+    def _try_reserve_detailed(
+        self,
+        keys: List[str],
+        start_index: int,
+        estimated_tokens: int,
+        model: str = "default",
+    ) -> Tuple[Optional[str], float, bool]:
+        now = time.time()
+        day_key = _pt_day_key()
+        rpm_limit, tpm_limit, rpd_limit = _limits_for_model(
+            model, self._rpm_override, self._tpm_override, self._rpd_override
+        )
+        soonest_wait: Optional[float] = None
+        n = len(keys)
+        rpd_exhausted_count = 0
+
+        with open(self._state_path(model), "a+", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                state = self._read_state(fh)
+                daily_all = state.setdefault("_daily", {})
+                # Keep only today's PT date to prevent unbounded growth
+                for old_day in [d for d in list(daily_all.keys()) if d != day_key]:
+                    daily_all.pop(old_day, None)
+                daily_today = daily_all.setdefault(day_key, {})
+
+                for offset in range(n):
+                    key = keys[(start_index + offset) % n]
+                    kid = _key_id(key)
+                    events = [
+                        e for e in state.get(kid, [])
+                        if isinstance(e, list) and len(e) >= 2 and now - e[0] < RATE_WINDOW_SECONDS
+                    ]
+                    req_count = len(events)
+                    token_count = sum(int(e[1]) for e in events)
+                    rpd_count = int(daily_today.get(kid, 0) or 0)
+
+                    if rpd_limit > 0 and rpd_count >= rpd_limit:
+                        rpd_exhausted_count += 1
+                        state[kid] = events
+                        continue
+
+                    if req_count < rpm_limit and token_count + estimated_tokens <= tpm_limit:
+                        events.append([now, estimated_tokens])
+                        state[kid] = events
+                        daily_today[kid] = rpd_count + 1
+                        self._write_state(fh, state)
+                        return key, 0.0, False
+
+                    state[kid] = events
+                    if events:
+                        oldest = min(float(e[0]) for e in events)
+                        key_wait = RATE_WINDOW_SECONDS - (now - oldest)
+                        if soonest_wait is None or key_wait < soonest_wait:
+                            soonest_wait = key_wait
+                self._write_state(fh, state)
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+        all_rpd_exhausted = (rpd_limit > 0 and rpd_exhausted_count >= n)
+        return None, (soonest_wait if soonest_wait is not None else float(RATE_WINDOW_SECONDS)), all_rpd_exhausted
+
+    @staticmethod
+    def _read_state(fh) -> Dict[str, Any]:
+        fh.seek(0)
+        raw = fh.read()
+        if not raw.strip():
+            return {}
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+
+    @staticmethod
+    def _write_state(fh, state: Dict[str, Any]) -> None:
+        fh.seek(0)
+        fh.truncate()
+        json.dump(state, fh, indent=2, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+    def remove(self, key: str, reason: Optional[str] = None, model: str = "default") -> None:
+        kid = _key_id(key)
+        label = self._label(key)
+        now = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+
+        with self._lock:
+            if key in self._keys:
+                self._keys.remove(key)
+                print(
+                    f"[Gemini] Key removed: {label} (id={kid}) — {reason}. {len(self._keys)} remaining.",
+                    file=sys.stderr,
+                )
+
+        with open(self._state_path(model), "a+", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                state = self._read_state(fh)
+                dead = set(state.get("_dead_keys", []))
+                dead.add(kid)
+                state["_dead_keys"] = sorted(dead)
+                dead_info = state.setdefault("_dead_keys_info", {})
+                dead_info[kid] = {"label": label, "reason": reason, "removed_at": now}
+                self._write_state(fh, state)
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+    def _sync_dead_keys(self, model: str = "default") -> None:
+        with open(self._state_path(model), "a+", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                state = self._read_state(fh)
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+        dead = set(state.get("_dead_keys", []))
+        if not dead:
+            return
+        with self._lock:
+            self._keys = [k for k in self._keys if _key_id(k) not in dead]
+
+    def record_result(
+        self, key: str, success: bool, error: Optional[str] = None, model: str = "default"
+    ) -> None:
+        kid = _key_id(key)
+        label = self._label(key)
+        now_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+        with open(self._state_path(model), "a+", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                state = self._read_state(fh)
+                stats = state.setdefault("_stats", {})
+                entry = stats.setdefault(kid, {
+                    "label": label,
+                    "success_count": 0,
+                    "failure_count": 0,
+                    "last_success_at": None,
+                    "last_failure_at": None,
+                    "last_error": None,
+                })
+                entry["label"] = label
+                if success:
+                    entry["success_count"] += 1
+                    entry["last_success_at"] = now_str
+                else:
+                    entry["failure_count"] += 1
+                    entry["last_failure_at"] = now_str
+                    if error:
+                        entry["last_error"] = error[:300]
+                totals = state.setdefault("_totals", {"success_count": 0, "failure_count": 0})
+                totals["success_count" if success else "failure_count"] += 1
+                self._write_state(fh, state)
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def make_rotator(
+    explicit_keys: List[str],
+    rpm_limit: Optional[int] = None,
+    tpm_limit: Optional[int] = None,
+    rpd_limit: Optional[int] = None,
+    state_file_override: Optional[str] = None,
+) -> KeyRotator:
+    """
+    Build a KeyRotator from explicit keys (--api-keys), or GEMINI_KEY_<N> env vars,
+    falling back to GEMINI_API_KEY / GOOGLE_API_KEY.
+    """
+    if explicit_keys:
+        return KeyRotator(
+            explicit_keys,
+            rpm_limit=rpm_limit,
+            tpm_limit=tpm_limit,
+            rpd_limit=rpd_limit,
+            state_file_override=state_file_override,
+        )
+
+    env_items = [
+        (k, v.strip())
+        for k, v in os.environ.items()
+        if re.match(r"^GEMINI_KEY_\d+$", k) and v.strip()
+    ]
+    env_items.sort(key=lambda kv: int(kv[0].rsplit("_", 1)[1]))
+    if env_items:
+        env_keys = [v for _, v in env_items]
+        labels = {v: k for k, v in env_items}
+        return KeyRotator(
+            env_keys,
+            rpm_limit=rpm_limit,
+            tpm_limit=tpm_limit,
+            rpd_limit=rpd_limit,
+            labels=labels,
+            state_file_override=state_file_override,
+        )
+
+    for fallback_var in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        val = os.environ.get(fallback_var, "").strip()
+        if val:
+            return KeyRotator(
+                [val],
+                rpm_limit=rpm_limit,
+                tpm_limit=tpm_limit,
+                rpd_limit=rpd_limit,
+                labels={val: fallback_var},
+                state_file_override=state_file_override,
+            )
+
+    return KeyRotator(
+        [],
+        rpm_limit=rpm_limit,
+        tpm_limit=tpm_limit,
+        rpd_limit=rpd_limit,
+        state_file_override=state_file_override,
+    )
+
+
+class ModelPool:
+    """Thread-safe ordered Gemini model list with automatic fallback when all keys 429-park on a model."""
+
+    def __init__(self, models: List[str]):
+        self._lock = threading.Lock()
+        self._models = [m for m in models if m]
+        self._disabled: set = set()
+
+    def current(self) -> Optional[str]:
+        with self._lock:
+            for m in self._models:
+                if m not in self._disabled:
+                    return m
+            return None
+
+    def remaining(self) -> List[str]:
+        with self._lock:
+            return [m for m in self._models if m not in self._disabled]
+
+    def is_disabled(self, model: str) -> bool:
+        with self._lock:
+            return model in self._disabled
+
+    def disable(self, model: str) -> None:
+        with self._lock:
+            if model not in self._disabled:
+                self._disabled.add(model)
+                rest = [x for x in self._models if x not in self._disabled]
+                print(
+                    f"[ModelPool] {model} disabled. Remaining: {', '.join(rest) if rest else 'NONE'}",
+                    file=sys.stderr,
+                )
+
+    def reset_all(self) -> None:
+        with self._lock:
+            self._disabled.clear()
+
+    def disable_current(self) -> None:
+        with self._lock:
+            for m in self._models:
+                if m not in self._disabled:
+                    self._disabled.add(m)
+                    rest = [x for x in self._models if x not in self._disabled]
+                    print(
+                        f"[ModelPool] {m} — all keys 429-parked. Switching to: {', '.join(rest) if rest else 'NONE'}",
+                        file=sys.stderr,
+                    )
+                    return
 
 
 # Standalone function words that should NOT by themselves be paired with a Pāḷi content noun/verb
@@ -621,12 +1140,34 @@ def save_pack_to_db(
     conn.commit()
 
 
+def _canonical_book_sort_key(book_code: str) -> Tuple[int, int, str]:
+    """Order books canonically: .mul (vin -> s01..s05 -> abh) -> .att -> .tik -> .nrf/other."""
+    ext_rank = 3
+    if book_code.endswith(".mul"):
+        ext_rank = 0
+    elif book_code.endswith(".att"):
+        ext_rank = 1
+    elif book_code.endswith(".tik"):
+        ext_rank = 2
+
+    pitaka_rank = 3
+    if book_code.startswith("vin"):
+        pitaka_rank = 0
+    elif book_code.startswith("s"):
+        pitaka_rank = 1
+    elif book_code.startswith("abh"):
+        pitaka_rank = 2
+
+    return (ext_rank, pitaka_rank, book_code)
+
+
 def list_target_chapters(
     db_dir: pathlib.Path,
     lang: str,
     books_filter: Optional[List[str]] = None,
     scope: Optional[str] = None,
     chapters_filter: Optional[List[int]] = None,
+    preset_order: bool = False,
 ) -> List[Tuple[str, int]]:
     trans_path = db_dir / f"translation_{lang}.db"
     if not trans_path.exists():
@@ -653,6 +1194,9 @@ def list_target_chapters(
         if chap_set is not None and int(cidx) not in chap_set:
             continue
         results.append((str(bcode), int(cidx)))
+
+    if preset_order:
+        results.sort(key=lambda pair: (_canonical_book_sort_key(pair[0]), pair[1]))
 
     return results
 
@@ -1186,10 +1730,124 @@ def _call_batch_resilient(
         return [], {"prompt_tokens": 0, "completion_tokens": 0}
 
 
+def call_gemini_rotated(
+    rotator: KeyRotator,
+    pool: ModelPool,
+    provider: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str = SYSTEM_PROMPT,
+    timeout: int = 120,
+    log_dir: Optional[pathlib.Path] = None,
+    book_code: str = "",
+    chapter_index: int = 0,
+    used_model_out: Optional[List[str]] = None,
+    once_fn: Optional[Callable[..., Tuple[List[Dict[str, Any]], Dict[str, int]]]] = None,
+    retry_sleep: float = 20.0,
+    wait_for_rpd_reset: bool = False,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """
+    Rotated, RPM/TPM/RPD-throttled Gemini/Vertex caller:
+    rotates across all live models in `pool` AND all live keys in `rotator`.
+    """
+    user_json = json.dumps(payload, ensure_ascii=False)
+    est_tokens = estimate_tokens(user_json) + estimate_tokens(system_prompt)
+    call_fn = once_fn or _call_llm_batch_once
+
+    attempt = 0
+    while attempt < 15:
+        attempt += 1
+        try:
+            key, cur_model = rotator.acquire_from_pool(pool, est_tokens)
+        except AllKeysExhaustedError:
+            if wait_for_rpd_reset and rotator.remaining_key_count() > 0:
+                sleep_s = _seconds_until_pt_midnight() + 30.0
+                msg = (
+                    f"[Quota] Daily free-tier RPD exhausted across all models. "
+                    f"Sleeping {sleep_s / 3600:.2f}h until midnight PT reset..."
+                )
+                print(msg, file=sys.stderr)
+                send_telegram(f"<b>build_inline_nissaya_db paused</b>\n{msg}")
+                time.sleep(sleep_s)
+                rotator.reset_429_state()
+                pool.reset_all()
+                attempt = 0
+                continue
+            raise
+
+        try:
+            items, usage = call_fn(
+                provider=provider,
+                api_key=key,
+                model=cur_model,
+                payload=payload,
+                system_prompt=system_prompt,
+                timeout=timeout,
+            )
+            rotator.record_result(key, success=True, model=cur_model)
+            if used_model_out is not None:
+                used_model_out.append(cur_model)
+            if log_dir is not None:
+                try:
+                    log_dir.mkdir(parents=True, exist_ok=True)
+                    ts = int(time.time() * 1000)
+                    lp = log_dir / f"{book_code}_ch{chapter_index}_{cur_model}_{ts}.json"
+                    lp.write_text(
+                        json.dumps({"model": cur_model, "items": items, "usage": usage}, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+            return items, usage
+        except json.JSONDecodeError:
+            rotator.record_result(key, success=False, error="JSONDecodeError", model=cur_model)
+            raise
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")[:400]
+            err_msg = f"HTTP {e.code}: {err_body}"
+            rotator.record_result(key, success=False, error=err_msg, model=cur_model)
+            upper_err = err_msg.upper()
+            if e.code == 429 or "RESOURCE_EXHAUSTED" in upper_err or "RATE_LIMIT" in upper_err:
+                if rotator.mark_429(key, cur_model):
+                    attempt = 0
+                elif retry_sleep > 0:
+                    time.sleep(min(retry_sleep, 5.0))
+                continue
+            if e.code in (400, 401, 403) and any(
+                t in upper_err
+                for t in ("API_KEY_INVALID", "UNAUTHENTICATED", "PERMISSION_DENIED", "KEY_EXPIRED", "INVALID_API_KEY")
+            ):
+                rotator.remove(key, reason=err_msg, model=cur_model)
+                if retry_sleep > 0:
+                    time.sleep(min(retry_sleep, 5.0))
+                continue
+            if retry_sleep > 0:
+                time.sleep(min(retry_sleep, 2.0 * attempt))
+            continue
+        except Exception as exc:
+            err_str = str(exc)
+            rotator.record_result(key, success=False, error=err_str, model=cur_model)
+            upper_err = err_str.upper()
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in upper_err or "RATE_LIMIT" in upper_err:
+                if rotator.mark_429(key, cur_model):
+                    attempt = 0
+                elif retry_sleep > 0:
+                    time.sleep(min(retry_sleep, 5.0))
+                continue
+            if retry_sleep > 0:
+                time.sleep(min(retry_sleep, 2.0 * attempt))
+            continue
+
+    raise RuntimeError(f"Gemini rotated call exhausted retry attempts on {book_code} ch{chapter_index}.")
+
+
 def _is_quota_or_auth_error(err: Exception) -> bool:
+    if isinstance(err, AllKeysExhaustedError):
+        return True
     msg = str(err)
     return (
-        "RESOURCE_EXHAUSTED" in msg
+        "AllKeysExhaustedError" in msg
+        or "All Gemini" in msg
+        or "RESOURCE_EXHAUSTED" in msg
         or "Individual quota reached" in msg
         or "Authentication required" in msg
     )
@@ -1214,6 +1872,10 @@ def align_chapter_with_ai(
     dpd_lookup: Optional[DpdGlossaryLookup] = None,
     base_url: str = "",
     effort: str = "",
+    rotator: Optional[KeyRotator] = None,
+    model_pool: Optional[ModelPool] = None,
+    log_dir: Optional[pathlib.Path] = None,
+    wait_for_rpd_reset: bool = False,
 ) -> Dict[str, Any]:
     raw_paras = load_chapter_sentences(
         db_dir,
@@ -1280,13 +1942,42 @@ def align_chapter_with_ai(
             "completion_tokens": 0,
         }
 
-    caller = llm_caller or call_llm_batch
+    used_models: List[str] = []
+    if llm_caller is not None:
+        caller = llm_caller
+    elif rotator is not None and model_pool is not None and provider in ("gemini", "vertex") and not base_url:
+        def _rotated_caller(
+            provider: str,
+            api_key: str,
+            model: str,
+            payload: List[Dict[str, Any]],
+            system_prompt: str = SYSTEM_PROMPT,
+            max_retries: int = 3,
+            **_: Any,
+        ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+            return call_gemini_rotated(
+                rotator=rotator,
+                pool=model_pool,
+                provider=provider,
+                payload=payload,
+                system_prompt=system_prompt,
+                log_dir=log_dir,
+                book_code=book_code,
+                chapter_index=chapter_index,
+                used_model_out=used_models,
+                wait_for_rpd_reset=wait_for_rpd_reset,
+            )
+        caller = _rotated_caller
+    else:
+        caller = call_llm_batch
+
     llm_by_id: Dict[str, List[List[str]]] = {}
     validated: Dict[str, Tuple[List[List[str]], Dict[str, Any]]] = {}
     prompt_tokens = 0
     completion_tokens = 0
 
     def _checkpoint_validated_to_db() -> Tuple[int, float]:
+        effective_model = used_models[-1] if used_models else model
         for pk, slist in raw_paras.items():
             existing_by_line = {
                 int(x.get("line", 0)): x for x in merged_paragraphs.get(pk, []) if isinstance(x, dict)
@@ -1326,7 +2017,7 @@ def align_chapter_with_ai(
         if aligned_cp > 0:
             pack_cp = {
                 "source": "ai",
-                "model": model,
+                "model": effective_model,
                 "provider": provider,
                 "coverage": cov_cp,
                 "paragraphs": merged_paragraphs,
@@ -1949,33 +2640,129 @@ def run_self_test() -> int:
         agy_err_caught = True
     assert agy_err_caught is True
 
+    # 7. VPS KeyRotator (GEMINI_KEY_<N> numeric order, RPM/TPM lock, 429 per-model parking, _dead_keys sync, ModelPool)
+    with tempfile.TemporaryDirectory(prefix="rotator_selftest_") as rdir:
+        state_base = str(pathlib.Path(rdir) / "rate_state.json")
+        saved_env = {k: os.environ.get(k) for k in ("GEMINI_KEY_1", "GEMINI_KEY_2", "GEMINI_KEY_10")}
+        try:
+            os.environ["GEMINI_KEY_10"] = "k10-secret"
+            os.environ["GEMINI_KEY_2"] = "k2-secret"
+            os.environ["GEMINI_KEY_1"] = "k1-secret"
+            rot = make_rotator([], rpm_limit=2, tpm_limit=50000, state_file_override=state_base)
+            assert rot._keys == ["k1-secret", "k2-secret", "k10-secret"], f"Expected numeric key order, got {rot._keys}"
+            assert [rot._label(k) for k in rot._keys] == ["GEMINI_KEY_1", "GEMINI_KEY_2", "GEMINI_KEY_10"]
+
+            assert rot.acquire(100, model="mA") == "k1-secret"
+            assert rot.acquire(100, model="mA") == "k2-secret"
+            assert rot.acquire(100, model="mA") == "k10-secret"
+
+            assert rot.mark_429("k1-secret", "mA") is False
+            assert rot.mark_429("k1-secret", "mA") is False
+            assert rot.mark_429("k1-secret", "mA") is True
+            assert _key_id("k1-secret") in rot._dead_for_model["mA"]
+            assert _key_id("k1-secret") not in rot._dead_for_model.get("mB", set())
+
+            rot.remove("k2-secret", reason="INVALID_API_KEY", model="mA")
+            rot2 = make_rotator([], rpm_limit=2, tpm_limit=50000, state_file_override=state_base)
+            rot2._sync_dead_keys("mA")
+            assert "k2-secret" not in rot2._keys
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        pool = ModelPool(["model-a", "model-b"])
+        rot3 = KeyRotator(["only-key"], rpm_limit=10, tpm_limit=100000, state_file_override=state_base)
+        seen_models: List[str] = []
+
+        def mock_once(provider, api_key, model, payload, system_prompt, timeout):
+            seen_models.append(model)
+            if model == "model-a":
+                raise RuntimeError("HTTP 429 RESOURCE_EXHAUSTED")
+            return [{"id": "p1", "pairs": [["ok", "tena"]]}], {"prompt_tokens": 5, "completion_tokens": 3}
+
+        items_rot, usage_rot = call_gemini_rotated(
+            rotator=rot3,
+            pool=pool,
+            provider="gemini",
+            payload=[{"id": "p1"}],
+            once_fn=mock_once,
+            retry_sleep=0,
+        )
+        assert len(items_rot) == 1 and usage_rot["prompt_tokens"] == 5
+        assert "model-a" in seen_models and seen_models[-1] == "model-b"
+
+        # 8. Single-key cross-model rotation on RPM cap & RPD cap
+        assert len(DEFAULT_GEMINI_FALLBACK_CHAIN) == 5
+        for mname in (
+            "gemini-flash-lite-latest",
+            "gemini-3.1-flash-lite",
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+        ):
+            assert mname in DEFAULT_MODEL_QUOTAS
+
+        state_base2 = str(pathlib.Path(rdir) / "rate_state_1key.json")
+        rot_1k = KeyRotator(["single-free-key"], rpm_limit=1, tpm_limit=100000, rpd_limit=1, state_file_override=state_base2)
+        pool_1k = ModelPool(["m1", "m2"])
+        k1, m1 = rot_1k.acquire_from_pool(pool_1k, 50)
+        k2, m2 = rot_1k.acquire_from_pool(pool_1k, 50)
+        assert k1 == "single-free-key" and k2 == "single-free-key"
+        assert {m1, m2} == {"m1", "m2"}, f"Expected 1-key rotation across m1 & m2, got {m1}, {m2}"
+        rpd_exhausted = False
+        try:
+            rot_1k.acquire_from_pool(pool_1k, 50)
+        except AllKeysExhaustedError:
+            rpd_exhausted = True
+        assert rpd_exhausted is True, "Expected AllKeysExhaustedError once both models hit rpd=1"
+
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
 
 
 def main() -> int:
-    load_dotenv_if_present()
+    env_file_arg: Optional[pathlib.Path] = None
+    for idx, tok in enumerate(sys.argv[1:]):
+        if tok == "--env-file" and idx + 2 < len(sys.argv):
+            env_file_arg = pathlib.Path(sys.argv[idx + 2])
+            break
+        if tok.startswith("--env-file="):
+            env_file_arg = pathlib.Path(tok.split("=", 1)[1])
+            break
+    load_dotenv_if_present(env_file_arg)
+
     parser = argparse.ArgumentParser(
         description="Build server_api/db/inline_nissaya.db using AI model phrase alignment"
     )
     parser.add_argument("--db-dir", type=pathlib.Path, default=DEFAULT_DB_DIR, help="Directory containing tipitaka.db & translation_*.db")
     parser.add_argument("--out-db", type=pathlib.Path, default=None, help="Output SQLite DB path (default: <db-dir>/inline_nissaya.db)")
+    parser.add_argument("--env-file", type=pathlib.Path, default=None, help="Optional path to .env file (loaded before reading GEMINI_KEY_<N>)")
     parser.add_argument("--book", default="", help="Single book code (e.g. vin01m.mul)")
-    parser.add_argument("--books", default="", help="Comma-separated book codes")
+    parser.add_argument("--books", default="", help="Comma-separated book codes, or 'preset' for all books in canonical order")
     parser.add_argument("--scope", choices=["mula", "att", "tik", "all"], default="", help="Book scope when --book/--books omitted")
     parser.add_argument("--chapter", default="0", help="Chapter index, comma-separated indices, or 'all'")
     parser.add_argument("--lang", default="en", help="Language code or comma-separated codes (e.g. en,vi)")
     parser.add_argument("--para-start", type=int, default=None, help="Optional starting paragraph index")
     parser.add_argument("--para-end", type=int, default=None, help="Optional ending paragraph index")
     parser.add_argument("--provider", choices=["gemini", "vertex", "openrouter", "openai", "agy"], default=DEFAULT_PROVIDER)
-    parser.add_argument("--model", default="", help="Model name (e.g. gemini-flash-lite-latest, gemini-2.5-flash, gemma-4-31b-it, or agy model)")
+    parser.add_argument("--model", default="", help="Single model name (overrides fallback chain)")
+    parser.add_argument("--models", default="", help="Comma-separated Gemini fallback model chain")
     parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="low", help="Reasoning effort for --provider agy (default: low)")
-    parser.add_argument("--api-key", default="", help="API key (or read from GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY)")
+    parser.add_argument("--api-key", default="", help="Single explicit API key")
+    parser.add_argument("--api-keys", default="", help="Comma-separated Gemini API keys (overrides GEMINI_KEY_<N>)")
+    parser.add_argument("--rpm-limit", type=int, default=None, help="Override per-key RPM limit (default: per-model free-tier profile)")
+    parser.add_argument("--tpm-limit", type=int, default=None, help="Override per-key TPM limit (default: per-model free-tier profile)")
+    parser.add_argument("--rpd-limit", type=int, default=None, help="Override per-key RPD limit (default: per-model free-tier profile)")
+    parser.add_argument("--wait-for-rpd-reset", action="store_true", help="Sleep until midnight PT when all models hit daily RPD, then resume automatically")
+    parser.add_argument("--log-dir", type=pathlib.Path, default=None, help="Optional directory to save AI response logs")
     parser.add_argument("--base-url", default="", help="Optional custom OpenAI-compatible base URL (e.g. http://localhost:11434/v1 for local Ollama/vLLM)")
     parser.add_argument("--batch-size", type=int, default=10, help="Sentences per AI API call (default: 10)")
     parser.add_argument("--workers", type=int, default=1, help="Concurrent chapter workers (default: 1)")
     parser.add_argument("--max-retries", type=int, default=3, help="Max retries on 429/5xx errors")
-    parser.add_argument("--force", action="store_true", help="Re-align even if already stored in inline_nissaya.db")
+    parser.add_argument("--force", "--overwrite", dest="force", action="store_true", help="Re-align even if already stored in inline_nissaya.db")
     parser.add_argument("--dry-run", action="store_true", help="Estimate chapters, sentences, tokens, and cost without API calls")
     parser.add_argument("--status", action="store_true", help="Show summary of aligned data in inline_nissaya.db")
     parser.add_argument("--export-batch-jsonl", type=pathlib.Path, default=None, help="Export Gemini Batch API JSONL file")
@@ -2009,11 +2796,14 @@ def main() -> int:
         return 1
 
     books_filter: Optional[List[str]] = None
-    if args.book or args.books:
+    preset_mode = False
+    if args.books.strip().lower() == "preset":
+        preset_mode = True
+    elif args.book or args.books:
         raw_books = [b.strip() for b in (args.books or args.book).split(",") if b.strip()]
         books_filter = raw_books
     elif not args.scope:
-        print("Error: specify --book <code|...>, --books ..., or --scope mula|att|tik|all", file=sys.stderr)
+        print("Error: specify --book <code|...>, --books preset|<list>, or --scope mula|att|tik|all", file=sys.stderr)
         return 1
 
     chapters_filter: Optional[List[int]] = None
@@ -2028,6 +2818,7 @@ def main() -> int:
             books_filter=books_filter,
             scope=args.scope or None,
             chapters_filter=chapters_filter,
+            preset_order=preset_mode,
         )
         for bcode, cidx in pairs:
             targets.append((bcode, cidx, lang))
@@ -2108,20 +2899,49 @@ def main() -> int:
         print(f"  Est. Flash-Lite USD: ~${est_usd_rt:.4f} real-time  |  ~${est_usd_batch:.4f} Gemini Batch API (50% off)")
         return 0
 
-    provider, api_key = resolve_credentials(args.provider, args.api_key)
-    if provider == "agy":
-        if not resolve_agy_binary():
-            print("Error: 'agy' CLI not found in PATH or ~/.local/bin/agy.", file=sys.stderr)
-            return 1
-    elif not api_key and not args.base_url:
-        print(
-            f"Error: No API key found for provider '{provider}'. "
-            "Pass --api-key, --base-url (for local Ollama/vLLM), --provider agy, or set GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY.",
-            file=sys.stderr,
-        )
-        return 1
+    rotator: Optional[KeyRotator] = None
+    model_pool: Optional[ModelPool] = None
+    provider = args.provider
+    api_key = ""
 
-    model = args.model or DEFAULT_MODELS.get(provider, DEFAULT_MODELS["gemini"])
+    if provider in ("gemini", "vertex") and not args.base_url:
+        explicit_keys = [
+            k.strip() for k in (args.api_keys or args.api_key).split(",") if k.strip()
+        ]
+        try:
+            rotator = make_rotator(
+                explicit_keys,
+                rpm_limit=args.rpm_limit,
+                tpm_limit=args.tpm_limit,
+                rpd_limit=args.rpd_limit,
+            )
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if args.models:
+            chain = [m.strip() for m in args.models.split(",") if m.strip()]
+        elif args.model:
+            chain = [args.model.strip()]
+        else:
+            chain = list(DEFAULT_GEMINI_FALLBACK_CHAIN)
+        model_pool = ModelPool(chain)
+        model = chain[0]
+        api_key = "rotated"
+    else:
+        provider, api_key = resolve_credentials(args.provider, args.api_key)
+        if provider == "agy":
+            if not resolve_agy_binary():
+                print("Error: 'agy' CLI not found in PATH or ~/.local/bin/agy.", file=sys.stderr)
+                return 1
+        elif not api_key and not args.base_url:
+            print(
+                f"Error: No API key found for provider '{provider}'. "
+                "Pass --api-key, --base-url (for local Ollama/vLLM), --provider agy, or set GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY.",
+                file=sys.stderr,
+            )
+            return 1
+        model = args.model or DEFAULT_MODELS.get(provider, DEFAULT_MODELS["gemini"])
+
     effort = args.effort if provider == "agy" else ""
     out_conn = init_inline_nissaya_db(out_db_path)
     dpd_lookup = DpdGlossaryLookup(args.db_dir)
@@ -2129,10 +2949,19 @@ def main() -> int:
 
     t0 = time.time()
     effort_info = f", effort={effort}" if effort else ""
+    rot_info = (
+        f", keys={rotator.remaining_key_count()}, models={model_pool.remaining()}"
+        if rotator and model_pool
+        else ""
+    )
     print(
         f"Aligning {len(targets)} chapter(s) -> {out_db_path} "
-        f"[provider={provider}, model={model}{effort_info}, batch={args.batch_size}, workers={args.workers}, dpd_glossary={'on' if dpd_lookup.enabled else 'off'}]"
+        f"[provider={provider}, model={model}{effort_info}{rot_info}, batch={args.batch_size}, workers={args.workers}, dpd_glossary={'on' if dpd_lookup.enabled else 'off'}]"
     )
+    if rotator and model_pool:
+        for mname in model_pool.remaining():
+            mrpm, mtpm, mrpd = _limits_for_model(mname, args.rpm_limit, args.tpm_limit, args.rpd_limit)
+            print(f"  [quota-profile] {mname:<26} RPM={mrpm:<3} TPM={mtpm:<7} RPD={mrpd or 'unlimited'}")
 
     totals = {
         "aligned_chaps": 0,
@@ -2165,6 +2994,10 @@ def main() -> int:
             dpd_lookup=dpd_lookup,
             base_url=args.base_url,
             effort=effort,
+            rotator=rotator,
+            model_pool=model_pool,
+            log_dir=args.log_dir,
+            wait_for_rpd_reset=args.wait_for_rpd_reset,
         )
 
     workers = max(1, min(16, int(args.workers or 1)))
@@ -2226,12 +3059,23 @@ def main() -> int:
 
     out_conn.close()
     elapsed = time.time() - t0
-    print(
-        f"\n✓ Done in {elapsed:.1f}s | aligned_chapters={totals['aligned_chaps']} "
+    summary = (
+        f"Done in {elapsed:.1f}s | aligned_chapters={totals['aligned_chaps']} "
         f"cached={totals['cached_chaps']} errors={totals['failed_chaps']} | "
         f"sentences_aligned={totals['aligned_sents']} repaired={totals['repaired_sents']} "
         f"failed={totals['failed_sents']} | "
         f"tokens={totals['prompt_tokens']:,}in/{totals['completion_tokens']:,}out"
+    )
+    print(f"\n✓ {summary}")
+    if quota_stopped:
+        send_telegram(
+            f"<b>build_inline_nissaya_db STOPPED (quota/keys exhausted)</b>\n"
+            f"Lang: {args.lang}\n{summary}"
+        )
+        return 1
+    send_telegram(
+        f"<b>build_inline_nissaya_db finished</b>\n"
+        f"Lang: {args.lang}\n{summary}"
     )
     return 0
 

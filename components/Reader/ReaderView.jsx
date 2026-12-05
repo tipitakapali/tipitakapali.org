@@ -20,7 +20,6 @@ import {
   fetchChapterBundle,
   fetchInlineNissaya,
   getCachedInlineNissaya,
-  enhanceInlineNissaya,
   isLocalDynamicHost,
   getCachedChapterTranslations,
   getCachedPaliSentences,
@@ -2792,8 +2791,6 @@ export const ChapterBlock = memo(function ChapterBlock({
   const [nissayaFetchedKey, setNissayaFetchedKey] = React.useState(() =>
     initialCachedNissaya ? nissayaLangsKey : null
   );
-  const [isEnhancingNissaya, setIsEnhancingNissaya] = React.useState(false);
-  const [enhanceFeedback, setEnhanceFeedback] = React.useState(null);
   const [isTransLoading, setIsTransLoading] = React.useState(false);
   const [isPaliSentLoading, setIsPaliSentLoading] = React.useState(false);
   const [transFetchedKey, setTransFetchedKey] = React.useState(() =>
@@ -3416,96 +3413,6 @@ export const ChapterBlock = memo(function ChapterBlock({
     isCurrentOrTarget,
   ]);
 
-  const hasAiAlignedNissaya = Boolean(
-    effectiveInlineNissaya &&
-      activeLangs.some((lang) => {
-        const entry = effectiveInlineNissaya?.[lang];
-        return entry?.source === 'ai' && Object.keys(entry?.paragraphs || {}).length > 0;
-      })
-  );
-  const hasCanonicalNissayaOnly = Boolean(
-    activeLangs.length > 0 &&
-      activeLangs.every((lang) => lang === 'my_nissaya' || effectiveInlineNissaya?.[lang]?.source === 'prebuilt')
-  );
-  const hasAnyUnalignedLang = Boolean(
-    activeLangs.some((lang) => {
-      if (lang === 'my_nissaya') return false;
-      const entry = effectiveInlineNissaya?.[lang];
-      return !entry || entry.source === 'unaligned' || Object.keys(entry.paragraphs || {}).length === 0;
-    })
-  );
-
-  const handleAiEnhanceNissaya = useCallback(async (forceRealign = false) => {
-    if (isOfflineApp || isEnhancingNissaya || !bookCode || !hasActiveTrans) return;
-    if (typeof enhanceInlineNissaya !== 'function') return;
-    const enhanceTargets = activeLangs.filter((l) => l && l !== 'my_nissaya');
-    const targetLangs = enhanceTargets.length > 0 ? enhanceTargets : activeLangs.slice(0, 1);
-    if (targetLangs.length === 0) return;
-
-    setIsEnhancingNissaya(true);
-    setEnhanceFeedback(null);
-    let totalAlignedNow = 0;
-    let totalSentsNow = 0;
-    try {
-      for (const targetLang of targetLangs) {
-        const res = await enhanceInlineNissaya(bookCode, chapter.chapter_index, targetLang, {
-          force: forceRealign,
-        });
-        if (res && typeof res === 'object') {
-          const resLang = res.lang || targetLang;
-          totalAlignedNow += Number(res.stats?.aiValidated || 0);
-          totalSentsNow += Number(res.stats?.totalSentences || 0);
-          setInlineNissaya((prev) => {
-            const base = prev || {};
-            const prevLang = base[resLang] || {};
-            return {
-              ...base,
-              [resLang]: {
-                ...prevLang,
-                source: res.source || 'ai',
-                aligned: res.aligned !== undefined ? Boolean(res.aligned) : true,
-                coverage: res.stats?.coverage ?? prevLang.coverage,
-                alignedSentences: res.stats?.aiValidated ?? prevLang.alignedSentences,
-                totalSentences: res.stats?.totalSentences ?? prevLang.totalSentences,
-                model: res.stats?.model ?? prevLang.model,
-                paragraphs: {
-                  ...(prevLang.paragraphs || {}),
-                  ...(res.paragraphs || {}),
-                },
-              },
-            };
-          });
-        }
-      }
-      if (totalAlignedNow > 0) {
-        setEnhanceFeedback({
-          type: 'info',
-          message: `Aligned ${totalAlignedNow}${totalSentsNow > 0 ? `/${totalSentsNow}` : ''} sentences with AI and saved to inline_nissaya.db.`,
-        });
-      }
-    } catch (err) {
-      const msg = String(err?.message || '').trim();
-      const isNoKey =
-        err?.status === 400 ||
-        /api\s*key|no key|missing.*key|configure.*key/i.test(msg);
-      setEnhanceFeedback({
-        type: 'error',
-        message: isNoKey
-          ? msg || 'No AI API key configured. Add a Gemini, OpenRouter, or OpenAI key in Ani AI Settings to align this chapter.'
-          : msg || 'AI alignment failed. Please try again.',
-      });
-    } finally {
-      setIsEnhancingNissaya(false);
-    }
-  }, [
-    isOfflineApp,
-    isEnhancingNissaya,
-    bookCode,
-    chapter.chapter_index,
-    hasActiveTrans,
-    activeLangs,
-  ]);
-
   const transFetchPending =
     !renderSyncTrans && (isTransLoading || transFetchedKey !== activeLangsKeyWithMode);
   const paliSentFetchPending =
@@ -3998,80 +3905,6 @@ export const ChapterBlock = memo(function ChapterBlock({
         data-trans-settled={isTransSettledNow ? '1' : undefined}
         className="chapter-content-block"
       >
-        {effectiveNissayaMode && hasActiveTrans && (
-          <div className="reader-inissaya-bar" role="region" aria-label="Inline Nissaya controls">
-            <div className="reader-inissaya-bar-main">
-              <span
-                className={`reader-inissaya-badge ${
-                  hasAiAlignedNissaya || hasCanonicalNissayaOnly ? 'is-ai' : 'is-unaligned'
-                }`}
-              >
-                <Sparkles size={12} className="shrink-0" />
-                <span>
-                  {hasAiAlignedNissaya
-                    ? 'Inline Nissaya · AI Aligned'
-                    : hasCanonicalNissayaOnly
-                    ? 'Inline Nissaya · Canonical Nissaya'
-                    : 'Inline Nissaya · Not Yet Aligned'}
-                </span>
-              </span>
-              {!isOfflineApp && !hasCanonicalNissayaOnly && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleAiEnhanceNissaya(!hasAnyUnalignedLang);
-                  }}
-                  disabled={isEnhancingNissaya}
-                  className="reader-inissaya-enhance-btn"
-                  title={
-                    hasAnyUnalignedLang
-                      ? 'Align this chapter with AI and save to inline_nissaya.db'
-                      : 'Re-align this chapter with AI and update inline_nissaya.db'
-                  }
-                >
-                  {isEnhancingNissaya ? (
-                    <>
-                      <Loader2 size={12} className="reader-inissaya-spinner animate-spin shrink-0" />
-                      <span>Aligning with AI…</span>
-                    </>
-                  ) : hasAnyUnalignedLang ? (
-                    <>
-                      <Sparkles size={12} className="shrink-0" />
-                      <span>Align Chapter with AI</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={12} className="shrink-0" />
-                      <span>Re-align with AI</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-            {enhanceFeedback?.message && (
-              <div
-                className={`reader-inissaya-feedback ${
-                  enhanceFeedback.type === 'error' ? 'is-error' : 'is-info'
-                }`}
-                role="status"
-              >
-                <span>{enhanceFeedback.message}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEnhanceFeedback(null);
-                  }}
-                  className="reader-inissaya-feedback-close"
-                  aria-label="Dismiss message"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
         {chunks.map((chunk) => {
           const isMounted = !isChunked || forcedMountedChunks.has(chunk.index) || observerMountedChunks.has(chunk.index);
           const measuredH = chunkHeightsRef.current.get(chunk.index) || 0;
