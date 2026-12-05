@@ -1682,6 +1682,54 @@ class _StdlibWebSocket:
             pass
 
 
+LIVE_TOOL_SCHEMA: Dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "items": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "pairs": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "trans": {"type": "STRING"},
+                                "pali": {"type": "STRING"},
+                            },
+                            "required": ["trans", "pali"],
+                        },
+                    },
+                },
+                "required": ["id", "pairs"],
+            },
+        }
+    },
+    "required": ["items"],
+}
+
+
+def _normalize_live_items(items: List[Any]) -> List[Dict[str, Any]]:
+    """Convert Live tool-call items ({trans, pali} or [trans, pali]) into [[trans, pali], ...]."""
+    out: List[Dict[str, Any]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        raw_pairs = it.get("pairs")
+        if not isinstance(raw_pairs, list):
+            continue
+        norm_pairs: List[List[str]] = []
+        for p in raw_pairs:
+            if isinstance(p, dict):
+                norm_pairs.append([str(p.get("trans", "")), str(p.get("pali", ""))])
+            elif isinstance(p, (list, tuple)) and len(p) >= 2:
+                norm_pairs.append([str(p[0]), str(p[1])])
+        out.append({"id": str(it.get("id", "")), "pairs": norm_pairs})
+    return out
+
+
 def _call_gemini_live_once(
     api_key: str,
     model: str,
@@ -1698,9 +1746,10 @@ def _call_gemini_live_once(
     user_json = json.dumps(payload, ensure_ascii=False)
     live_system_prompt = (
         system_prompt
-        + "\n\nLIVE TOOL INSTRUCTION:\n"
+        + "\n\nLIVE TOOL INSTRUCTION (OVERRIDES JSON TEXT OUTPUT):\n"
         "You MUST ALWAYS respond to every user prompt by calling the `submit_alignments` tool "
-        "with the complete `items` array covering EVERY input sentence."
+        "with `items: [{\"id\": \"...\", \"pairs\": [{\"trans\": \"...\", \"pali\": \"...\"}]}]` "
+        "covering EVERY input sentence."
     )
     ws = _StdlibWebSocket.connect(host, 443, path, timeout=float(timeout))
     try:
@@ -1721,7 +1770,7 @@ def _call_gemini_live_once(
                                 "name": "submit_alignments",
                                 "description": "Submit the completed Pali-to-Translation phrase alignments for all input sentences.",
                                 "behavior": "BLOCKING",
-                                "parameters": GEMINI_RESPONSE_SCHEMA,
+                                "parameters": LIVE_TOOL_SCHEMA,
                             }
                         ]
                     }
@@ -1737,21 +1786,11 @@ def _call_gemini_live_once(
                 break
 
         client_msg = {
-            "clientContent": {
-                "turns": [
-                    {
-                        "role": "user",
-                        "parts": [
-                            {
-                                "text": (
-                                    "Align all sentences below and submit the result ONLY by calling the "
-                                    "`submit_alignments` tool:\n" + user_json
-                                )
-                            }
-                        ],
-                    }
-                ],
-                "turnComplete": True,
+            "realtimeInput": {
+                "text": (
+                    "Please align these sentences now and call the submit_alignments tool with all items:\n"
+                    + user_json
+                )
             }
         }
         ws.send_text(json.dumps(client_msg, ensure_ascii=False))
@@ -1759,6 +1798,7 @@ def _call_gemini_live_once(
         text_chunks: List[str] = []
         transcript_chunks: List[str] = []
         seen_events: List[str] = []
+        last_usage_raw: Dict[str, Any] = {}
         usage: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
         while True:
             msg = json.loads(ws.recv_message())
@@ -1772,6 +1812,7 @@ def _call_gemini_live_once(
                 raise RuntimeError(f"Gemini Live API error: {msg['error']}")
             um = msg.get("usageMetadata")
             if isinstance(um, dict):
+                last_usage_raw = um
                 usage["prompt_tokens"] = int(um.get("promptTokenCount", usage["prompt_tokens"]) or 0)
                 usage["completion_tokens"] = int(
                     um.get("responseTokenCount", um.get("candidatesTokenCount", usage["completion_tokens"])) or 0
@@ -1784,7 +1825,7 @@ def _call_gemini_live_once(
                         if isinstance(args, str):
                             args = _parse_json_response(args)
                         if isinstance(args, dict) and isinstance(args.get("items"), list):
-                            return args["items"], usage
+                            return _normalize_live_items(args["items"]), usage
             sc = msg.get("serverContent")
             if isinstance(sc, dict):
                 mt = sc.get("modelTurn")
@@ -1798,24 +1839,24 @@ def _call_gemini_live_once(
                             if isinstance(args, str):
                                 args = _parse_json_response(args)
                             if isinstance(args, dict) and isinstance(args.get("items"), list):
-                                return args["items"], usage
+                                return _normalize_live_items(args["items"]), usage
                         if isinstance(part.get("text"), str) and not part.get("thought"):
                             text_chunks.append(part["text"])
                 ot = sc.get("outputTranscription")
                 if isinstance(ot, dict) and isinstance(ot.get("text"), str):
                     transcript_chunks.append(ot["text"])
-                if sc.get("turnComplete"):
+                if sc.get("turnComplete") and sc.get("interactionStatus") != "IN_PROGRESS":
                     break
 
         raw_text = "".join(text_chunks).strip() or "".join(transcript_chunks).strip()
         if not raw_text:
             raise RuntimeError(
                 "Gemini Live API returned neither submit_alignments toolCall nor text "
-                f"(events={seen_events})"
+                f"(usage={last_usage_raw}, events={seen_events})"
             )
         parsed = _parse_json_response(raw_text)
         items = parsed.get("items", []) if isinstance(parsed, dict) else []
-        return (items if isinstance(items, list) else []), usage
+        return (_normalize_live_items(items) if isinstance(items, list) else []), usage
     finally:
         ws.close()
 
@@ -3078,7 +3119,7 @@ def run_self_test() -> int:
                 assert setup_req["setup"]["tools"][0]["functionDeclarations"][0]["behavior"] == "BLOCKING"
                 _srv_send_text(s_lsrv, json.dumps({"setupComplete": {}}))
                 client_req = json.loads(ws_srv_live.recv_message())
-                assert client_req["clientContent"]["turnComplete"] is True
+                assert "realtimeInput" in client_req and "text" in client_req["realtimeInput"]
                 _srv_send_text(s_lsrv, json.dumps(reply_msg))
             finally:
                 s_lsrv.close()
@@ -3106,7 +3147,7 @@ def run_self_test() -> int:
                     {
                         "id": "c1",
                         "name": "submit_alignments",
-                        "args": {"items": [{"id": "p1", "pairs": [["hello", "tena"]]}]},
+                        "args": {"items": [{"id": "p1", "pairs": [{"trans": "hello", "pali": "tena"}]}]},
                     }
                 ]
             },
