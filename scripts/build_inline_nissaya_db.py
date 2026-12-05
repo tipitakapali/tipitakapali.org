@@ -1726,19 +1726,23 @@ def _call_gemini_live_once(
         ws.send_text(json.dumps(client_msg, ensure_ascii=False))
 
         text_chunks: List[str] = []
-        usage: Dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
+        usage: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
         while True:
             msg = json.loads(ws.recv_message())
+            if "error" in msg:
+                raise RuntimeError(f"Gemini Live API error: {msg['error']}")
             um = msg.get("usageMetadata")
             if isinstance(um, dict):
-                usage["input_tokens"] = int(um.get("promptTokenCount", usage["input_tokens"]) or 0)
-                usage["output_tokens"] = int(um.get("responseTokenCount", usage["output_tokens"]) or 0)
+                usage["prompt_tokens"] = int(um.get("promptTokenCount", usage["prompt_tokens"]) or 0)
+                usage["completion_tokens"] = int(
+                    um.get("responseTokenCount", um.get("candidatesTokenCount", usage["completion_tokens"])) or 0
+                )
             sc = msg.get("serverContent")
             if isinstance(sc, dict):
                 mt = sc.get("modelTurn")
                 if isinstance(mt, dict):
                     for part in mt.get("parts") or []:
-                        if isinstance(part, dict) and isinstance(part.get("text"), str):
+                        if isinstance(part, dict) and isinstance(part.get("text"), str) and not part.get("thought"):
                             text_chunks.append(part["text"])
                 if sc.get("turnComplete"):
                     break
@@ -1746,8 +1750,9 @@ def _call_gemini_live_once(
         raw_text = "".join(text_chunks).strip()
         if not raw_text:
             raise RuntimeError("Gemini Live API returned empty text response")
-        parsed = extract_json_array(raw_text)
-        return parsed, usage
+        parsed = _parse_json_response(raw_text)
+        items = parsed.get("items", []) if isinstance(parsed, dict) else []
+        return (items if isinstance(items, list) else []), usage
     finally:
         ws.close()
 
@@ -1955,6 +1960,8 @@ def call_gemini_rotated(
     call_fn = once_fn or _call_llm_batch_once
 
     attempt = 0
+    last_err = ""
+    last_logged_err = ""
     while attempt < 15:
         attempt += 1
         try:
@@ -2005,6 +2012,7 @@ def call_gemini_rotated(
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8", errors="replace")[:400]
             err_msg = f"HTTP {e.code}: {err_body}"
+            last_err = err_msg
             rotator.record_result(key, success=False, error=err_msg, model=cur_model)
             upper_err = err_msg.upper()
             if e.code == 429 or "RESOURCE_EXHAUSTED" in upper_err or "RATE_LIMIT" in upper_err:
@@ -2013,6 +2021,9 @@ def call_gemini_rotated(
                 elif retry_sleep > 0:
                     time.sleep(min(retry_sleep, 5.0))
                 continue
+            if last_err != last_logged_err:
+                print(f"[Gemini] {cur_model} attempt {attempt} failed: {last_err}", file=sys.stderr)
+                last_logged_err = last_err
             if e.code in (400, 401, 403) and any(
                 t in upper_err
                 for t in ("API_KEY_INVALID", "UNAUTHENTICATED", "PERMISSION_DENIED", "KEY_EXPIRED", "INVALID_API_KEY")
@@ -2024,8 +2035,12 @@ def call_gemini_rotated(
             if retry_sleep > 0:
                 time.sleep(min(retry_sleep, 2.0 * attempt))
             continue
+        except (NameError, AttributeError, TypeError) as exc:
+            rotator.record_result(key, success=False, error=f"{type(exc).__name__}: {exc}", model=cur_model)
+            raise
         except Exception as exc:
-            err_str = str(exc)
+            err_str = f"{type(exc).__name__}: {exc}"
+            last_err = err_str
             rotator.record_result(key, success=False, error=err_str, model=cur_model)
             upper_err = err_str.upper()
             if "429" in err_str or "RESOURCE_EXHAUSTED" in upper_err or "RATE_LIMIT" in upper_err:
@@ -2034,11 +2049,16 @@ def call_gemini_rotated(
                 elif retry_sleep > 0:
                     time.sleep(min(retry_sleep, 5.0))
                 continue
+            if last_err != last_logged_err:
+                print(f"[Gemini] {cur_model} attempt {attempt} failed: {last_err}", file=sys.stderr)
+                last_logged_err = last_err
             if retry_sleep > 0:
                 time.sleep(min(retry_sleep, 2.0 * attempt))
             continue
 
-    raise RuntimeError(f"Gemini rotated call exhausted retry attempts on {book_code} ch{chapter_index}.")
+    raise RuntimeError(
+        f"Gemini rotated call exhausted retry attempts on {book_code} ch{chapter_index} (last error: {last_err})."
+    )
 
 
 def _is_quota_or_auth_error(err: Exception) -> bool:
@@ -2964,6 +2984,68 @@ def run_self_test() -> int:
     finally:
         s_cli.close()
         s_srv.close()
+
+    # Mock-WebSocket round-trip for _call_gemini_live_once
+    s_live_cli, s_live_srv = socket.socketpair()
+    orig_connect = _StdlibWebSocket.connect
+
+    def _srv_send_text(sock: socket.socket, text: str) -> None:
+        data = text.encode("utf-8")
+        hdr = bytearray([0x81])
+        if len(data) < 126:
+            hdr.append(len(data))
+        elif len(data) < 65536:
+            hdr.append(126)
+            hdr.extend(struct.pack("!H", len(data)))
+        else:
+            hdr.append(127)
+            hdr.extend(struct.pack("!Q", len(data)))
+        sock.sendall(bytes(hdr) + data)
+
+    def _mock_live_server() -> None:
+        ws_srv_live = _StdlibWebSocket(s_live_srv)
+        try:
+            setup_req = json.loads(ws_srv_live.recv_message())
+            assert setup_req["setup"]["model"] == "models/gemini-4-live"
+            _srv_send_text(s_live_srv, json.dumps({"setupComplete": {}}))
+            client_req = json.loads(ws_srv_live.recv_message())
+            assert client_req["clientContent"]["turnComplete"] is True
+            _srv_send_text(
+                s_live_srv,
+                json.dumps(
+                    {
+                        "serverContent": {
+                            "modelTurn": {
+                                "parts": [
+                                    {"text": "thinking...", "thought": True},
+                                    {"text": '{"items":[{"id":"p1","pairs":[["hello","tena"]]}]}'},
+                                ]
+                            },
+                            "turnComplete": True,
+                        },
+                        "usageMetadata": {"promptTokenCount": 12, "responseTokenCount": 8},
+                    }
+                ),
+            )
+        finally:
+            s_live_srv.close()
+
+    _StdlibWebSocket.connect = classmethod(lambda cls, host, port, path, timeout=120.0: cls(s_live_cli))
+    t_srv = threading.Thread(target=_mock_live_server, daemon=True)
+    t_srv.start()
+    try:
+        live_items, live_usage = _call_gemini_live_once(
+            api_key="test-key",
+            model="gemini-4-live",
+            payload=[{"id": "p1", "pali": "tena", "trans": "hello"}],
+            system_prompt="align",
+            timeout=10,
+        )
+        assert live_items == [{"id": "p1", "pairs": [["hello", "tena"]]}]
+        assert live_usage == {"prompt_tokens": 12, "completion_tokens": 8}
+    finally:
+        _StdlibWebSocket.connect = orig_connect
+        t_srv.join(timeout=2)
 
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
