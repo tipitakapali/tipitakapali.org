@@ -283,6 +283,14 @@ function buildDownloadMarkdown() {
         isAccessibleForFree: true,
         installUrl: 'https://apps.microsoft.com/detail/9nl71sjp2xmh',
       },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'Tipitaka CST (macOS)',
+        operatingSystem: 'macOS',
+        applicationCategory: 'ReferenceApplication',
+        isAccessibleForFree: true,
+        installUrl: 'https://apps.apple.com/app/id6743404213?platform=mac',
+      },
     ],
   };
 
@@ -294,7 +302,7 @@ ${description}
 - **Android (Google Play)**: [https://play.google.com/store/apps/details?id=org.tipitakapali.android](https://play.google.com/store/apps/details?id=org.tipitakapali.android)
 - **iPhone & iPad (App Store)**: [https://apps.apple.com/app/id6743404213](https://apps.apple.com/app/id6743404213)
 - **Windows (Microsoft Store)**: [https://apps.microsoft.com/detail/9nl71sjp2xmh](https://apps.microsoft.com/detail/9nl71sjp2xmh)
-- **macOS (Mac App Store — Tipitaka Pali CST)**: Coming soon (currently in App Store review)
+- **macOS (Mac App Store — Tipitaka CST)**: [https://apps.apple.com/app/id6743404213?platform=mac](https://apps.apple.com/app/id6743404213?platform=mac)
 
 ## Offline Capabilities
 - Complete 217-book Chaṭṭha Saṅgāyana Tipiṭaka (Mūla, Aṭṭhakathā, Ṭīkā & Añña) bundled locally.

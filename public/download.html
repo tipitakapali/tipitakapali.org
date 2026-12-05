@@ -107,6 +107,16 @@
       "installUrl": "https://apps.microsoft.com/detail/9nl71sjp2xmh",
       "downloadUrl": "https://apps.microsoft.com/detail/9nl71sjp2xmh",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Tipitaka CST (macOS)",
+      "operatingSystem": "macOS",
+      "applicationCategory": "ReferenceApplication",
+      "isAccessibleForFree": true,
+      "installUrl": "https://apps.apple.com/app/id6743404213?platform=mac",
+      "downloadUrl": "https://apps.apple.com/app/id6743404213?platform=mac",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
     }
   ]
 }
@@ -909,13 +919,22 @@
             <span class="rec-chip">Recommended</span>
           </div>
           <ul class="platform-points">
-            <li>Native macOS desktop release (<span class="pali">Tipitaka Pali CST</span>) for Apple Silicon &amp; Intel</li>
+            <li>Native Mac App Store release (<span class="pali">Tipitaka CST</span>) built for Apple Silicon &amp; Intel</li>
             <li>Side-by-side <span class="pali">Mūla, Aṭṭhakathā &amp; Ṭīkā</span> reading with Sync scroll</li>
             <li>17 Pāḷi scripts, Velthuis input, DPD &amp; offline translation packs</li>
           </ul>
         </div>
         <div class="platform-actions">
-          <span class="eyebrow" style="margin-bottom:0">Coming Soon &bull; In App Store Review</span>
+          <a
+            class="store-badge-link"
+            href="https://apps.apple.com/app/id6743404213?platform=mac"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Download on the Mac App Store for macOS"
+          >
+            <img class="badge-light" src="/download-on-the-mac-app-store-light.svg" alt="Download on the Mac App Store" width="172" height="44" />
+            <img class="badge-dark" src="/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" width="172" height="44" />
+          </a>
           <span class="store-meta">Mac App Store</span>
         </div>
       </article>
@@ -994,6 +1013,12 @@
       detail: 'Recommended for your Windows PC — multi-column parallel study & local FTS5 search.',
       cta: 'Get from Microsoft',
       url: 'https://apps.microsoft.com/detail/9nl71sjp2xmh'
+    },
+    macos: {
+      label: 'macOS (Mac App Store)',
+      detail: 'Recommended for your Mac — native Apple Silicon & Intel desktop Tipiṭaka CST app.',
+      cta: 'Get on Mac App Store',
+      url: 'https://apps.apple.com/app/id6743404213?platform=mac'
     }
   };
 
