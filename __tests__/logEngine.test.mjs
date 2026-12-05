@@ -12,6 +12,9 @@ const {
   registerLogRoutes,
   closeLogDb,
   pruneOldLogs,
+  getIpInfo,
+  normalizeIp,
+  isPrivateOrLocalIp,
 } = require('../server_api/logEngine');
 
 function setupTempLogApp() {
@@ -219,6 +222,73 @@ test('serves GET /log?filter=day quickly with 20,000 rows in DB', async () => {
     assert.equal((res.body.match(/<li>/g) || []).length, 1000);
     assert.ok(elapsedMs < 500, `Expected < 500ms, got ${elapsedMs.toFixed(1)}ms`);
   } finally {
+    await app.close();
+    closeLogDb();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('getIpInfo handles local IPs, 429 fallback, SQLite cache, deduplication, and geoHints', async () => {
+  const { dir, db, app } = setupTempLogApp();
+  const origFetch = globalThis.fetch;
+  try {
+    assert.equal(normalizeIp('::ffff:8.8.8.8, 10.0.0.1'), '8.8.8.8');
+    assert.equal(isPrivateOrLocalIp('192.168.1.10'), true);
+    assert.equal(isPrivateOrLocalIp('8.8.8.8'), false);
+
+    let fetchCalls = 0;
+    const calledUrls = [];
+    globalThis.fetch = async (url) => {
+      fetchCalls += 1;
+      calledUrls.push(String(url));
+      if (String(url).includes('ipinfo.io')) {
+        return { ok: false, status: 429, json: async () => ({ status: 429 }) };
+      }
+      if (String(url).includes('ipwho.is')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, country_code: 'DE', city: 'Berlin' }),
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({}) };
+    };
+
+    // 1. Local / private IPs -> LOCAL-localhost with 0 fetch calls
+    for (const localIp of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '192.168.1.5']) {
+      const res = await getIpInfo(localIp);
+      assert.deepEqual(res, { country: 'LOCAL', city: 'localhost' });
+    }
+    assert.equal(fetchCalls, 0);
+
+    // 2. Concurrent lookups for same IP deduplicate to 1 ipinfo (429) + 1 ipwho (200)
+    const [r1, r2, r3] = await Promise.all([
+      getIpInfo('1.2.3.4'),
+      getIpInfo('1.2.3.4'),
+      getIpInfo('::ffff:1.2.3.4'),
+    ]);
+    assert.deepEqual(r1, { country: 'DE', city: 'Berlin' });
+    assert.deepEqual(r2, { country: 'DE', city: 'Berlin' });
+    assert.deepEqual(r3, { country: 'DE', city: 'Berlin' });
+    assert.equal(fetchCalls, 2);
+
+    // Verify persisted in SQLite ip_geo_cache
+    const cachedRow = db.prepare('SELECT country, city FROM ip_geo_cache WHERE ip = ?').get('1.2.3.4');
+    assert.deepEqual(cachedRow, { country: 'DE', city: 'Berlin' });
+
+    // 3. Full geoHints short-circuit without fetch
+    const hinted = await getIpInfo('5.6.7.8', { country: 'TH', city: 'Bangkok' });
+    assert.deepEqual(hinted, { country: 'TH', city: 'Bangkok' });
+    assert.equal(fetchCalls, 2);
+
+    // 4. Total provider failure does NOT poison ip_geo_cache and respects partial geoHint
+    globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+    const failed = await getIpInfo('9.9.9.9', { country: 'JP', city: '' });
+    assert.deepEqual(failed, { country: 'JP', city: 'unknown' });
+    const notCached = db.prepare('SELECT * FROM ip_geo_cache WHERE ip = ?').get('9.9.9.9');
+    assert.equal(notCached, undefined);
+  } finally {
+    globalThis.fetch = origFetch;
     await app.close();
     closeLogDb();
     fs.rmSync(dir, { recursive: true, force: true });

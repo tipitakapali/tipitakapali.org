@@ -1711,10 +1711,59 @@ LIVE_TOOL_SCHEMA: Dict[str, Any] = {
 }
 
 
-def _normalize_live_items(items: List[Any]) -> List[Dict[str, Any]]:
+LIVE_SYSTEM_PROMPT = """You are a scholarly Pali-to-Translation phrase aligner for the Chattha Sangayana Tipitaka.
+For each input item:
+1. Segment `Translation` into natural, meaningful short phrases (1-7 words each) in exact order. Joining all `trans` phrases in order MUST reconstruct `Translation` verbatim without adding, omitting, or reordering words or punctuation.
+2. Align each phrase by meaning using `Glossary` (never blindly zip by word position).
+3. Never pair a standalone article, auxiliary, or bare preposition ("The", "a", "who", "has", "from", "is", "at") with a Pali content noun/verb; keep it attached to its noun/verb phrase.
+4. Omit untranslated Pali discourse particles (e.g. `khalu`, `bho`, `kho`, `ti`, `ca`) instead of forcing them onto unrelated words.
+5. Pair unmatched bridging words or section numbers with "".
+6. Copy every non-empty `pali` span verbatim in lowercase Roman Pali from `Pali` without punctuation or quotes.
+
+Always respond by calling the submit_alignments tool with all items in order (each item has id and pairs of {trans, pali})."""
+
+LIVE_REPAIR_SYSTEM_PROMPT = """You are repairing failed Pali-to-Translation phrase alignments for the Chattha Sangayana Tipitaka.
+For each input item, fix `Previous error`:
+1. Concatenating all `trans` phrases in order MUST match `Translation` verbatim.
+2. Match each phrase strictly by meaning using `Glossary` (never zip by position or pair bare function words with Pali content words).
+3. Copy every non-empty `pali` span verbatim in lowercase from `Pali` without punctuation/quotes; omit untranslated Pali particles.
+
+Always respond by calling the submit_alignments tool with all repaired items in order."""
+
+
+def _format_live_user_prompt(payload: List[Dict[str, Any]], is_repair: bool = False) -> str:
+    header = (
+        "Please repair these alignments and call submit_alignments for every item:"
+        if is_repair
+        else "Please align each Pali sentence with its translation and call submit_alignments for every item:"
+    )
+    lines: List[str] = [header]
+    for idx, item in enumerate(payload, start=1):
+        item_id = str(item.get("id", f"item_{idx}"))
+        pali = str(item.get("pali", ""))
+        trans = str(item.get("trans", ""))
+        lines.append(f'\nItem {idx} (id="{item_id}"):')
+        lines.append(f"Pali: {pali}")
+        lines.append(f"Translation: {trans}")
+        glossary = item.get("dpd_glossary")
+        if isinstance(glossary, dict) and glossary:
+            g_parts = [f"{k}={str(v)[:80]}" for k, v in glossary.items()]
+            lines.append("Glossary: " + "; ".join(g_parts))
+        if is_repair:
+            if item.get("previous_error"):
+                lines.append(f"Previous error: {item['previous_error']}")
+            if item.get("previous_pairs") is not None:
+                lines.append(f"Previous pairs: {json.dumps(item['previous_pairs'], ensure_ascii=False)}")
+    return "\n".join(lines)
+
+
+def _normalize_live_items(
+    items: List[Any],
+    payload: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     """Convert Live tool-call items ({trans, pali} or [trans, pali]) into [[trans, pali], ...]."""
     out: List[Dict[str, Any]] = []
-    for it in items:
+    for idx, it in enumerate(items):
         if not isinstance(it, dict):
             continue
         raw_pairs = it.get("pairs")
@@ -1726,7 +1775,10 @@ def _normalize_live_items(items: List[Any]) -> List[Dict[str, Any]]:
                 norm_pairs.append([str(p.get("trans", "")), str(p.get("pali", ""))])
             elif isinstance(p, (list, tuple)) and len(p) >= 2:
                 norm_pairs.append([str(p[0]), str(p[1])])
-        out.append({"id": str(it.get("id", "")), "pairs": norm_pairs})
+        item_id = str(it.get("id", "")).strip()
+        if not item_id and payload is not None and len(items) == len(payload):
+            item_id = str(payload[idx].get("id", ""))
+        out.append({"id": item_id, "pairs": norm_pairs})
     return out
 
 
@@ -1744,13 +1796,14 @@ def _call_gemini_live_once(
         f".BidiGenerateContent?key={urllib.parse.quote(api_key, safe='')}"
     )
     user_json = json.dumps(payload, ensure_ascii=False)
-    live_system_prompt = (
-        system_prompt
-        + "\n\nLIVE TOOL INSTRUCTION (OVERRIDES JSON TEXT OUTPUT):\n"
-        "You MUST ALWAYS respond to every user prompt by calling the `submit_alignments` tool "
-        "with `items: [{\"id\": \"...\", \"pairs\": [{\"trans\": \"...\", \"pali\": \"...\"}]}]` "
-        "covering EVERY input sentence."
-    )
+    is_repair = system_prompt == REPAIR_SYSTEM_PROMPT
+    if is_repair:
+        live_system_prompt = LIVE_REPAIR_SYSTEM_PROMPT
+    elif system_prompt == SYSTEM_PROMPT:
+        live_system_prompt = LIVE_SYSTEM_PROMPT
+    else:
+        live_system_prompt = system_prompt + "\n\nAlways respond by calling the submit_alignments tool with all items."
+    live_user_prompt = _format_live_user_prompt(payload, is_repair=is_repair)
     ws = _StdlibWebSocket.connect(host, 443, path, timeout=float(timeout))
     try:
         setup_msg = {
@@ -1758,7 +1811,6 @@ def _call_gemini_live_once(
                 "model": f"models/{model}",
                 "generationConfig": {
                     "responseModalities": ["AUDIO"],
-                    "temperature": 0.1,
                 },
                 "systemInstruction": {
                     "parts": [{"text": live_system_prompt}],
@@ -1787,10 +1839,7 @@ def _call_gemini_live_once(
 
         client_msg = {
             "realtimeInput": {
-                "text": (
-                    "Please align these sentences now and call the submit_alignments tool with all items:\n"
-                    + user_json
-                )
+                "text": live_user_prompt,
             }
         }
         ws.send_text(json.dumps(client_msg, ensure_ascii=False))
@@ -1825,7 +1874,7 @@ def _call_gemini_live_once(
                         if isinstance(args, str):
                             args = _parse_json_response(args)
                         if isinstance(args, dict) and isinstance(args.get("items"), list):
-                            return _normalize_live_items(args["items"]), usage
+                            return _normalize_live_items(args["items"], payload=payload), usage
             sc = msg.get("serverContent")
             if isinstance(sc, dict):
                 mt = sc.get("modelTurn")
@@ -1839,7 +1888,7 @@ def _call_gemini_live_once(
                             if isinstance(args, str):
                                 args = _parse_json_response(args)
                             if isinstance(args, dict) and isinstance(args.get("items"), list):
-                                return _normalize_live_items(args["items"]), usage
+                                return _normalize_live_items(args["items"], payload=payload), usage
                         if isinstance(part.get("text"), str) and not part.get("thought"):
                             text_chunks.append(part["text"])
                 ot = sc.get("outputTranscription")
@@ -1856,7 +1905,7 @@ def _call_gemini_live_once(
             )
         parsed = _parse_json_response(raw_text)
         items = parsed.get("items", []) if isinstance(parsed, dict) else []
-        return (_normalize_live_items(items) if isinstance(items, list) else []), usage
+        return (_normalize_live_items(items, payload=payload) if isinstance(items, list) else []), usage
     finally:
         ws.close()
 
@@ -3114,12 +3163,12 @@ def run_self_test() -> int:
             try:
                 setup_req = json.loads(ws_srv_live.recv_message())
                 assert setup_req["setup"]["model"] == "models/gemini-4-live"
-                assert setup_req["setup"]["generationConfig"]["responseModalities"] == ["AUDIO"]
+                assert setup_req["setup"]["generationConfig"] == {"responseModalities": ["AUDIO"]}
                 assert setup_req["setup"]["tools"][0]["functionDeclarations"][0]["name"] == "submit_alignments"
                 assert setup_req["setup"]["tools"][0]["functionDeclarations"][0]["behavior"] == "BLOCKING"
                 _srv_send_text(s_lsrv, json.dumps({"setupComplete": {}}))
                 client_req = json.loads(ws_srv_live.recv_message())
-                assert "realtimeInput" in client_req and "text" in client_req["realtimeInput"]
+                assert "realtimeInput" in client_req and 'Item 1 (id="p1"):' in client_req["realtimeInput"]["text"]
                 _srv_send_text(s_lsrv, json.dumps(reply_msg))
             finally:
                 s_lsrv.close()
@@ -3169,6 +3218,9 @@ def run_self_test() -> int:
     )
     assert fb_items == [{"id": "p1", "pairs": [["hello", "tena"]]}]
     assert fb_usage == {"prompt_tokens": 15, "completion_tokens": 9}
+    assert _normalize_live_items([{"pairs": [{"trans": "hello", "pali": "tena"}]}], payload=[{"id": "p1"}]) == [
+        {"id": "p1", "pairs": [["hello", "tena"]]}
+    ]
 
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0

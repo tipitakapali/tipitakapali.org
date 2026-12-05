@@ -21,10 +21,19 @@ const LOGS_DB_PATH = process.env.LOGS_DB_PATH || path.join(__dirname, 'logs.db')
 let logsDb = null;
 let stmtInsert = null;
 let stmtPruneBatch = null;
+let stmtGeoGet = null;
+let stmtGeoUpsert = null;
 let pruneTimer = null;
 
 const ipCache = new Map();
+const inFlightLookups = new Map();
+const negativeCache = new Map();
+const providerCooldownUntil = new Map();
 const IP_CACHE_MAX = 8000;
+const GEO_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PROVIDER_429_COOLDOWN_MS = 15 * 60 * 1000;
+const PROVIDER_ERR_COOLDOWN_MS = 2 * 60 * 1000;
 const MAX_LOG_DATA = 4000; // truncate huge bodies (e.g. AI chat) so logs.db stays lean
 const IPINFO_FETCH_TIMEOUT_MS = 4000;
 
@@ -101,10 +110,21 @@ function initLogEngine(dbPath = null, options = {}) {
       data TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs (timestamp DESC);
+    CREATE TABLE IF NOT EXISTS ip_geo_cache (
+      ip TEXT PRIMARY KEY,
+      country TEXT NOT NULL,
+      city TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
   stmtInsert = logsDb.prepare('INSERT INTO logs (timestamp, type, data) VALUES (?, ?, ?)');
   stmtPruneBatch = logsDb.prepare(
     'DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE timestamp < ? ORDER BY timestamp ASC LIMIT ?)'
+  );
+  stmtGeoGet = logsDb.prepare('SELECT country, city, updated_at FROM ip_geo_cache WHERE ip = ?');
+  stmtGeoUpsert = logsDb.prepare(
+    'INSERT INTO ip_geo_cache (ip, country, city, updated_at) VALUES (?, ?, ?, ?) '
+    + 'ON CONFLICT(ip) DO UPDATE SET country = excluded.country, city = excluded.city, updated_at = excluded.updated_at'
   );
   console.log(`[LogEngine] Visitor logs enabled at: ${resolvedPath}`);
 
@@ -152,40 +172,185 @@ function convertToTimeZone(utcTimestamp, timeZone, formatter = null) {
   return activeFormatter.format(date);
 }
 
-// ipinfo.io lookup with an in-memory cache (same cache pattern as the reference).
-async function getIpInfo(ipAddress = null) {
-  const cacheKey = ipAddress || 'default';
-  if (ipCache.has(cacheKey)) return ipCache.get(cacheKey);
+function normalizeIp(rawIp) {
+  if (!rawIp) return '';
+  const first = String(rawIp).split(',')[0].trim();
+  if (!first) return '';
+  return first.startsWith('::ffff:') ? first.slice(7) : first;
+}
 
-  let url = 'https://ipinfo.io/json';
-  const token = process.env.IPINFO_TOKEN || '';
-  if (ipAddress) url = `https://ipinfo.io/${ipAddress}/json`;
-  if (token) url += `?token=${token}`;
+function isPrivateOrLocalIp(ip) {
+  if (!ip) return true;
+  const low = ip.toLowerCase();
+  if (low === '::1' || low === 'localhost') return true;
+  if (low.startsWith('127.') || low.startsWith('10.') || low.startsWith('192.168.') || low.startsWith('169.254.')) {
+    return true;
+  }
+  if (low.startsWith('172.')) {
+    const second = Number(low.split('.')[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  if (low.startsWith('fc') || low.startsWith('fd') || low.startsWith('fe80:')) return true;
+  return false;
+}
 
-  try {
-    const response = await Promise.race([
-      fetch(url),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('ipinfo.io timeout')), IPINFO_FETCH_TIMEOUT_MS)
-      ),
-    ]);
-    const jsonResponse = await response.json();
-    const ipInfo = {
-      city: jsonResponse.city || 'unknown',
-      country: jsonResponse.country || 'unknown',
-    };
-    ipCache.set(cacheKey, ipInfo);
-    if (ipCache.size > IP_CACHE_MAX) {
-      ipCache.delete(ipCache.keys().next().value);
-    }
-    return ipInfo;
-  } catch (error) {
-    console.error('[LogEngine] Error fetching IP info:', error.message || error);
-    return { city: 'unknown', country: 'unknown' };
+function sanitizeGeoHint(geoHints) {
+  if (!geoHints || typeof geoHints !== 'object') return { country: '', city: '' };
+  const rawCountry = String(geoHints.country || '').trim();
+  const rawCity = String(geoHints.city || '').trim();
+  const country = rawCountry && rawCountry !== 'XX' && rawCountry !== 'T1' ? rawCountry : '';
+  const city = rawCity && rawCity.toLowerCase() !== 'unknown' ? rawCity : '';
+  return { country, city };
+}
+
+function setMemoryIpCache(ip, info) {
+  ipCache.set(ip, { ...info, updatedAt: Date.now() });
+  if (ipCache.size > IP_CACHE_MAX) {
+    ipCache.delete(ipCache.keys().next().value);
   }
 }
 
-async function saveLogToDatabase(reqBody, ip = '127.0.0.1', logType = 'OK') {
+async function fetchJsonWithTimeout(url) {
+  const response = await Promise.race([
+    fetch(url),
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('geo lookup timeout')), IPINFO_FETCH_TIMEOUT_MS)
+    ),
+  ]);
+  const data = await response.json().catch(() => null);
+  return { ok: response.ok, status: response.status, data };
+}
+
+async function queryGeoProviders(ip) {
+  const token = process.env.IPINFO_TOKEN || '';
+  const providers = [
+    {
+      name: 'ipinfo',
+      url: `https://ipinfo.io/${encodeURIComponent(ip)}/json${token ? `?token=${encodeURIComponent(token)}` : ''}`,
+      parse: (d) => {
+        if (!d || d.bogon) return null;
+        const country = d.country ? String(d.country).trim() : '';
+        const city = d.city ? String(d.city).trim() : '';
+        return country || city ? { country: country || 'unknown', city: city || 'unknown' } : null;
+      },
+    },
+    {
+      name: 'ipwho',
+      url: `https://ipwho.is/${encodeURIComponent(ip)}`,
+      parse: (d) => {
+        if (!d || d.success === false) return null;
+        const country = d.country_code ? String(d.country_code).trim() : '';
+        const city = d.city ? String(d.city).trim() : '';
+        return country || city ? { country: country || 'unknown', city: city || 'unknown' } : null;
+      },
+    },
+    {
+      name: 'ipapi',
+      url: `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode,city`,
+      parse: (d) => {
+        if (!d || d.status !== 'success') return null;
+        const country = d.countryCode ? String(d.countryCode).trim() : '';
+        const city = d.city ? String(d.city).trim() : '';
+        return country || city ? { country: country || 'unknown', city: city || 'unknown' } : null;
+      },
+    },
+  ];
+
+  const now = Date.now();
+  for (const p of providers) {
+    const until = providerCooldownUntil.get(p.name) || 0;
+    if (now < until) continue;
+    try {
+      const { ok, status, data } = await fetchJsonWithTimeout(p.url);
+      if (status === 429) {
+        providerCooldownUntil.set(p.name, Date.now() + PROVIDER_429_COOLDOWN_MS);
+        console.warn(`[LogEngine] ${p.name} rate limited (429), cooling down 15m`);
+        continue;
+      }
+      if (!ok) {
+        providerCooldownUntil.set(p.name, Date.now() + PROVIDER_ERR_COOLDOWN_MS);
+        continue;
+      }
+      const parsed = p.parse(data);
+      if (parsed) return parsed;
+    } catch (err) {
+      providerCooldownUntil.set(p.name, Date.now() + PROVIDER_ERR_COOLDOWN_MS);
+      console.warn(`[LogEngine] ${p.name} lookup failed:`, err.message || err);
+    }
+  }
+  return null;
+}
+
+// Persistent SQLite-cached IP geolocation with in-flight deduplication and multi-provider fallback.
+async function getIpInfo(ipAddress = null, geoHints = null) {
+  const ip = normalizeIp(ipAddress);
+  if (isPrivateOrLocalIp(ip)) {
+    return { country: 'LOCAL', city: 'localhost' };
+  }
+
+  const hint = sanitizeGeoHint(geoHints);
+  if (hint.country && hint.city) {
+    return { country: hint.country, city: hint.city };
+  }
+
+  const now = Date.now();
+  const mem = ipCache.get(ip);
+  if (mem && now - mem.updatedAt < GEO_CACHE_TTL_MS) {
+    return { country: mem.country, city: mem.city };
+  }
+
+  if (stmtGeoGet) {
+    try {
+      const row = stmtGeoGet.get(ip);
+      if (row && now - row.updated_at < GEO_CACHE_TTL_MS) {
+        const hit = { country: row.country, city: row.city };
+        setMemoryIpCache(ip, hit);
+        return hit;
+      }
+    } catch (_) {}
+  }
+
+  const negUntil = negativeCache.get(ip) || 0;
+  if (now < negUntil) {
+    return { country: hint.country || 'unknown', city: hint.city || 'unknown' };
+  }
+
+  if (inFlightLookups.has(ip)) {
+    const res = await inFlightLookups.get(ip);
+    return {
+      country: res.country !== 'unknown' ? res.country : (hint.country || 'unknown'),
+      city: res.city !== 'unknown' ? res.city : (hint.city || 'unknown'),
+    };
+  }
+
+  const lookupPromise = (async () => {
+    const resolved = await queryGeoProviders(ip);
+    if (resolved) {
+      setMemoryIpCache(ip, resolved);
+      if (stmtGeoUpsert) {
+        try {
+          stmtGeoUpsert.run(ip, resolved.country, resolved.city, Date.now());
+        } catch (_) {}
+      }
+      return resolved;
+    }
+    negativeCache.set(ip, Date.now() + NEGATIVE_CACHE_TTL_MS);
+    return { country: 'unknown', city: 'unknown' };
+  })();
+
+  inFlightLookups.set(ip, lookupPromise);
+  try {
+    const res = await lookupPromise;
+    return {
+      country: res.country !== 'unknown' ? res.country : (hint.country || 'unknown'),
+      city: res.city !== 'unknown' ? res.city : (hint.city || 'unknown'),
+    };
+  } finally {
+    inFlightLookups.delete(ip);
+  }
+}
+
+async function saveLogToDatabase(reqBody, ip = '127.0.0.1', logType = 'OK', geoHints = null) {
   if (!logsDb) initLogEngine();
 
   let type = logType === 'OK' ? '' : ` ${logType}`;
@@ -198,7 +363,7 @@ async function saveLogToDatabase(reqBody, ip = '127.0.0.1', logType = 'OK') {
   if (data.length > MAX_LOG_DATA) data = `${data.slice(0, MAX_LOG_DATA)}…[truncated]`;
 
   try {
-    const ipInfo = await getIpInfo(ip);
+    const ipInfo = await getIpInfo(ip, geoHints);
     const location = `${ipInfo.country}-${ipInfo.city}`;
     stmtInsert.run(getCurrentTimestamp(), location + type, data);
   } catch (err) {
@@ -209,8 +374,8 @@ async function saveLogToDatabase(reqBody, ip = '127.0.0.1', logType = 'OK') {
 // Non-blocking entry point — schedule the logging work with setImmediate so the
 // request can finish first (this is the pattern from the reference backend:
 //   setImmediate(() => saveLogToDatabase(req.body, req.ip, "OK")) )
-function logAsync(reqBody, ip = '127.0.0.1', logType = 'OK') {
-  setImmediate(() => saveLogToDatabase(reqBody, ip, logType));
+function logAsync(reqBody, ip = '127.0.0.1', logType = 'OK', geoHints = null) {
+  setImmediate(() => saveLogToDatabase(reqBody, ip, logType, geoHints));
 }
 
 // The reference interpolates raw request data into the HTML page; escape it here
@@ -430,6 +595,12 @@ function closeLogDb() {
   }
   stmtInsert = null;
   stmtPruneBatch = null;
+  stmtGeoGet = null;
+  stmtGeoUpsert = null;
+  ipCache.clear();
+  inFlightLookups.clear();
+  negativeCache.clear();
+  providerCooldownUntil.clear();
   if (logsDb && typeof logsDb.close === 'function') {
     try {
       logsDb.close();
@@ -447,4 +618,6 @@ module.exports = {
   getIpInfo,
   pruneOldLogs,
   createTimeZoneFormatter,
+  normalizeIp,
+  isPrivateOrLocalIp,
 };

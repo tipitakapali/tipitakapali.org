@@ -413,7 +413,15 @@ async function main() {
         payload[key] = req.body[key];
       }
     }
-    logAsync(payload, req.ip, reply.statusCode >= 400 ? 'Error' : 'OK');
+    const clientIp =
+      req.headers['cf-connecting-ip']
+      || req.headers['x-real-ip']
+      || req.ip;
+    const geoHints = {
+      country: req.headers['cf-ipcountry'] || '',
+      city: req.headers['cf-ipcity'] || '',
+    };
+    logAsync(payload, clientIp, reply.statusCode >= 400 ? 'Error' : 'OK', geoHints);
   });
 
   // Server Cache Control Toggle: Re-enabled for ultra-low latency sub-millisecond serving
