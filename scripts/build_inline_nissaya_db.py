@@ -38,6 +38,7 @@ Usage examples:
 """
 
 import argparse
+import base64
 import concurrent.futures
 import fcntl
 import hashlib
@@ -46,7 +47,10 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import sqlite3
+import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -146,7 +150,13 @@ DEFAULT_MODEL_QUOTAS: Dict[str, Dict[str, int]] = {
     "gemini-4-hydrogen": {"rpm": 4, "tpm": 240_000, "rpd": 19},
     "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 19},
     "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 19},
+    "gemini-4-live": {"rpm": 60, "tpm": 60_000, "rpd": 0},
 }
+
+
+def is_live_model(model: str) -> bool:
+    """Return True if *model* uses the Gemini Multimodal Live WebSocket API."""
+    return "live" in (model or "").strip().lower()
 DEFAULT_GEMINI_FALLBACK_CHAIN = [
     m.strip()
     for m in os.environ.get(
@@ -1559,6 +1569,189 @@ def _call_agy_batch_once(
     return _parse_agy_cli_output(proc.stdout)
 
 
+class _StdlibWebSocket:
+    """Minimal RFC 6455 TLS WebSocket client using only Python stdlib."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self._buf = bytearray()
+
+    @classmethod
+    def connect(cls, host: str, port: int, path: str, timeout: float = 120.0) -> "_StdlibWebSocket":
+        raw = socket.create_connection((host, port), timeout=timeout)
+        ctx = ssl.create_default_context()
+        tls = ctx.wrap_socket(raw, server_hostname=host)
+        tls.settimeout(timeout)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "\r\n"
+        )
+        tls.sendall(req.encode("ascii"))
+        buf = bytearray()
+        while b"\r\n\r\n" not in buf:
+            chunk = tls.recv(4096)
+            if not chunk:
+                tls.close()
+                raise RuntimeError("WebSocket handshake failed: connection closed")
+            buf.extend(chunk)
+        header_end = buf.index(b"\r\n\r\n") + 4
+        header_text = buf[:header_end].decode("utf-8", errors="replace")
+        status_line = header_text.split("\r\n", 1)[0]
+        if "101" not in status_line:
+            tls.close()
+            raise RuntimeError(f"WebSocket handshake rejected: {status_line}")
+        ws = cls(tls)
+        if len(buf) > header_end:
+            ws._buf.extend(buf[header_end:])
+        return ws
+
+    def _recv_exact(self, n: int) -> bytes:
+        while len(self._buf) < n:
+            chunk = self.sock.recv(max(4096, n - len(self._buf)))
+            if not chunk:
+                raise RuntimeError("WebSocket connection closed unexpectedly")
+            self._buf.extend(chunk)
+        out = bytes(self._buf[:n])
+        del self._buf[:n]
+        return out
+
+    def _send_frame(self, opcode: int, data: bytes) -> None:
+        header = bytearray([0x80 | (opcode & 0x0F)])
+        length = len(data)
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", length))
+        mask = os.urandom(4)
+        header.extend(mask)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        self.sock.sendall(bytes(header) + masked)
+
+    def send_text(self, text: str) -> None:
+        self._send_frame(0x1, text.encode("utf-8"))
+
+    def recv_message(self) -> str:
+        fragments: List[bytes] = []
+        while True:
+            b1, b2 = self._recv_exact(2)
+            fin = (b1 >> 7) & 1
+            opcode = b1 & 0x0F
+            masked = (b2 >> 7) & 1
+            length = b2 & 0x7F
+            if length == 126:
+                (length,) = struct.unpack("!H", self._recv_exact(2))
+            elif length == 127:
+                (length,) = struct.unpack("!Q", self._recv_exact(8))
+            mask_key = self._recv_exact(4) if masked else b""
+            payload = self._recv_exact(length)
+            if masked:
+                payload = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+
+            if opcode == 0x8:  # CLOSE
+                code = struct.unpack("!H", payload[:2])[0] if len(payload) >= 2 else 1000
+                reason = payload[2:].decode("utf-8", errors="replace") if len(payload) > 2 else ""
+                raise RuntimeError(f"WebSocket closed ({code}): {reason}")
+            if opcode == 0x9:  # PING -> PONG
+                self._send_frame(0xA, payload)
+                continue
+            if opcode == 0xA:  # PONG
+                continue
+            if opcode in (0x1, 0x2, 0x0):
+                fragments.append(payload)
+                if fin:
+                    return b"".join(fragments).decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        try:
+            self._send_frame(0x8, struct.pack("!H", 1000))
+        except Exception:
+            pass
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+def _call_gemini_live_once(
+    api_key: str,
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str,
+    timeout: int,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """Call Gemini Multimodal Live API (BidiGenerateContent) over WebSocket."""
+    host = "generativelanguage.googleapis.com"
+    path = (
+        "/ws/google.ai.generativelanguage.v1beta.GenerativeService"
+        f".BidiGenerateContent?key={urllib.parse.quote(api_key, safe='')}"
+    )
+    user_json = json.dumps(payload, ensure_ascii=False)
+    ws = _StdlibWebSocket.connect(host, 443, path, timeout=float(timeout))
+    try:
+        setup_msg = {
+            "setup": {
+                "model": f"models/{model}",
+                "generationConfig": {
+                    "responseModalities": ["TEXT"],
+                    "temperature": 0.1,
+                },
+                "systemInstruction": {
+                    "parts": [{"text": system_prompt}],
+                },
+            }
+        }
+        ws.send_text(json.dumps(setup_msg, ensure_ascii=False))
+
+        while True:
+            msg = json.loads(ws.recv_message())
+            if "setupComplete" in msg:
+                break
+
+        client_msg = {
+            "clientContent": {
+                "turns": [{"role": "user", "parts": [{"text": user_json}]}],
+                "turnComplete": True,
+            }
+        }
+        ws.send_text(json.dumps(client_msg, ensure_ascii=False))
+
+        text_chunks: List[str] = []
+        usage: Dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
+        while True:
+            msg = json.loads(ws.recv_message())
+            um = msg.get("usageMetadata")
+            if isinstance(um, dict):
+                usage["input_tokens"] = int(um.get("promptTokenCount", usage["input_tokens"]) or 0)
+                usage["output_tokens"] = int(um.get("responseTokenCount", usage["output_tokens"]) or 0)
+            sc = msg.get("serverContent")
+            if isinstance(sc, dict):
+                mt = sc.get("modelTurn")
+                if isinstance(mt, dict):
+                    for part in mt.get("parts") or []:
+                        if isinstance(part, dict) and isinstance(part.get("text"), str):
+                            text_chunks.append(part["text"])
+                if sc.get("turnComplete"):
+                    break
+
+        raw_text = "".join(text_chunks).strip()
+        if not raw_text:
+            raise RuntimeError("Gemini Live API returned empty text response")
+        parsed = extract_json_array(raw_text)
+        return parsed, usage
+    finally:
+        ws.close()
+
+
 def _call_llm_batch_once(
     provider: str,
     api_key: str,
@@ -1581,6 +1774,14 @@ def _call_llm_batch_once(
     gemma = is_gemma_model(model)
 
     if provider in ("gemini", "vertex") and not base_url:
+        if provider == "gemini" and is_live_model(model):
+            return _call_gemini_live_once(
+                api_key=api_key,
+                model=model,
+                payload=payload,
+                system_prompt=system_prompt,
+                timeout=timeout,
+            )
         if provider == "vertex":
             url = f"https://aiplatform.googleapis.com/v1beta1/publishers/google/models/{model}:generateContent"
         else:
@@ -2718,6 +2919,51 @@ def run_self_test() -> int:
         except AllKeysExhaustedError:
             rpd_exhausted = True
         assert rpd_exhausted is True, "Expected AllKeysExhaustedError once both models hit rpd=1"
+
+    # 9. gemini-4-live quota profile & _StdlibWebSocket frame round-trip
+    assert is_live_model("gemini-4-live") is True
+    assert is_live_model("gemini-3.8-flash") is False
+    assert DEFAULT_MODEL_QUOTAS["gemini-4-live"] == {"rpm": 60, "tpm": 60_000, "rpd": 0}
+
+    s_cli, s_srv = socket.socketpair()
+    try:
+        ws_cli = _StdlibWebSocket(s_cli)
+        ws_srv = _StdlibWebSocket(s_srv)
+
+        # Short masked client -> server text frame
+        ws_cli.send_text("hello live")
+        assert ws_srv.recv_message() == "hello live"
+
+        # >126-byte payload + binary (0x2) + fragmented + PING/PONG
+        big_msg = json.dumps({"ok": "x" * 300})
+        raw_bytes = big_msg.encode("utf-8")
+        mid = 100
+        # Server sends PING (0x9) first, then fragmented binary (0x2, fin=0) + continuation (0x0, fin=1)
+        s_srv.sendall(bytes([0x89, 2]) + b"hi")
+        s_srv.sendall(bytes([0x02, mid]) + raw_bytes[:mid])
+        rem = len(raw_bytes) - mid
+        s_srv.sendall(bytes([0x80, 126]) + struct.pack("!H", rem) + raw_bytes[mid:])
+        assert ws_cli.recv_message() == big_msg
+
+        # Verify client auto-replied PONG (0xA)
+        b1, b2 = ws_srv._recv_exact(2)
+        assert (b1 & 0x0F) == 0xA
+        plen = b2 & 0x7F
+        pmask = ws_srv._recv_exact(4)
+        ppayload = bytes(b ^ pmask[i % 4] for i, b in enumerate(ws_srv._recv_exact(plen)))
+        assert ppayload == b"hi"
+
+        # CLOSE frame (0x8) raises RuntimeError with code & reason
+        s_srv.sendall(bytes([0x88, 4]) + struct.pack("!H", 1008) + b"no")
+        closed_err = False
+        try:
+            ws_cli.recv_message()
+        except RuntimeError as exc:
+            closed_err = "1008" in str(exc) and "no" in str(exc)
+        assert closed_err is True
+    finally:
+        s_cli.close()
+        s_srv.close()
 
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
