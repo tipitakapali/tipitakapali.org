@@ -283,6 +283,14 @@ jobs:
                 <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft (Windows)" />
               </picture>
             </a>
+            <span>&nbsp;&nbsp;</span>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
+                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" />
+                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store (macOS)" />
+              </picture>
+            </a>
             <br /><br />
             <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org/download"><strong>Official Download Page (tipitakapali.org/download)</strong></a>
             &nbsp;&bull;&nbsp;
@@ -351,7 +359,14 @@ jobs:
 
           #### macOS (Apple Silicon & Intel)
 
-          - **Mac App Store (Unified with iOS):** Coming soon — currently in App Store review.
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
+              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" />
+            </picture>
+          </a>
+
+          - **Official Mac App Store (Recommended, Unified with iOS):** [Download Tipitaka Pali CST on the Mac App Store](https://apps.apple.com/app/id6743404213?platform=mac) (no separate `.dmg` installer needed).
 
           #### Linux (x64)
 

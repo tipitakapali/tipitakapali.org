@@ -22,8 +22,6 @@ import {
 } from 'lucide-react';
 
 export const SHOW_ANDROID_BADGE = process.env.NEXT_PUBLIC_OFFLINE_APP !== 'true';
-// Temporarily hidden while unified macOS build is in App Store review; flip to true once approved
-export const SHOW_MAC_APP_STORE = false;
 
 export const HELP_SECTIONS = [
   { id: 'topic-overview', label: 'TipitakaPali.org Overview', icon: BookOpen },
@@ -217,21 +215,19 @@ export default function HelpGuideContent({ showTabBar = true }) {
                   />
                 </a>
               )}
-              {SHOW_MAC_APP_STORE && (
-                <a
-                  href="https://apps.apple.com/app/id6743404213?platform=mac"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                  title="Download on the Mac App Store (macOS)"
-                >
-                  <img
-                    src="/download-on-the-mac-app-store.svg"
-                    alt="Download on the Mac App Store"
-                    className="h-[34px] sm:h-[36px] w-auto object-contain"
-                  />
-                </a>
-              )}
+              <a
+                href="https://apps.apple.com/app/id6743404213?platform=mac"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                title="Download on the Mac App Store (macOS)"
+              >
+                <img
+                  src="/download-on-the-mac-app-store.svg"
+                  alt="Download on the Mac App Store"
+                  className="h-[34px] sm:h-[36px] w-auto object-contain"
+                />
+              </a>
             </div>
             {SHOW_ANDROID_BADGE && (
               <a
@@ -955,21 +951,19 @@ export default function HelpGuideContent({ showTabBar = true }) {
                   />
                 </a>
               )}
-              {SHOW_MAC_APP_STORE && (
-                <a
-                  href="https://apps.apple.com/app/id6743404213?platform=mac"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                  title="Download on the Mac App Store (macOS)"
-                >
-                  <img
-                    src="/download-on-the-mac-app-store.svg"
-                    alt="Download on the Mac App Store"
-                    className="h-[34px] sm:h-[36px] w-auto object-contain"
-                  />
-                </a>
-              )}
+              <a
+                href="https://apps.apple.com/app/id6743404213?platform=mac"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                title="Download on the Mac App Store (macOS)"
+              >
+                <img
+                  src="/download-on-the-mac-app-store.svg"
+                  alt="Download on the Mac App Store"
+                  className="h-[34px] sm:h-[36px] w-auto object-contain"
+                />
+              </a>
             </div>
             {SHOW_ANDROID_BADGE && (
               <a
