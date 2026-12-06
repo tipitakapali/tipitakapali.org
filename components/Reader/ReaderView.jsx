@@ -1028,14 +1028,19 @@ function formatInlineTags(str) {
 
   // Allow standard safe formatting tags used in Pali translations
   safe = safe
-    .replace(/&lt;i&gt;/gi, '<i>')
-    .replace(/&lt;\/i&gt;/gi, '</i>')
+    .replace(/&lt;(i|em)(?:\s+lang=(?:&#39;|&quot;)([a-z0-9-]+)(?:&#39;|&quot;))?&gt;/gi, (_, tag, lang) =>
+      lang ? `<${tag.toLowerCase()} lang="${lang}">` : `<${tag.toLowerCase()}>`
+    )
+    .replace(/&lt;\/(i|em)&gt;/gi, (_, tag) => `</${tag.toLowerCase()}>`)
     .replace(/&lt;b&gt;/gi, '<b>')
     .replace(/&lt;\/b&gt;/gi, '</b>')
-    .replace(/&lt;em&gt;/gi, '<em>')
-    .replace(/&lt;\/em&gt;/gi, '</em>')
     .replace(/&lt;strong&gt;/gi, '<strong>')
-    .replace(/&lt;\/strong&gt;/gi, '</strong>');
+    .replace(/&lt;\/strong&gt;/gi, '</strong>')
+    .replace(/&lt;mark&gt;/gi, '<mark>')
+    .replace(/&lt;\/mark&gt;/gi, '</mark>')
+    .replace(/&lt;s&gt;/gi, '<s>')
+    .replace(/&lt;\/s&gt;/gi, '</s>')
+    .replace(/&lt;\/?p&gt;/gi, '');
 
   // Convert markdown **bold** and *italic*
   safe = safe.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
@@ -1071,8 +1076,63 @@ function formatTranslationContent(text, lang) {
   return formatInlineTags(text);
 }
 
+function renderBalancedInlineTarget(rawText, openTags) {
+  const cleaned = String(rawText ?? '').replace(/<\/?p>/gi, '');
+  if (!cleaned) return '';
+
+  const formatted = formatInlineTags(cleaned);
+  const tagRe = /<(\/?)(i|b|em|strong|mark|s)(?:\s+lang="([a-z0-9-]+)")?>/gi;
+  const prefix = openTags.map((t) => t.openHtml).join('');
+  let hasVisibleText = false;
+  let out = '';
+  let lastIdx = 0;
+
+  let m;
+  while ((m = tagRe.exec(formatted)) !== null) {
+    if (m.index > lastIdx) {
+      const chunk = formatted.slice(lastIdx, m.index);
+      if (chunk.trim().length > 0) hasVisibleText = true;
+      out += chunk;
+    }
+    const isClose = m[1] === '/';
+    const name = m[2].toLowerCase();
+    if (isClose) {
+      let foundIdx = -1;
+      for (let i = openTags.length - 1; i >= 0; i -= 1) {
+        if (openTags[i].name === name) {
+          foundIdx = i;
+          break;
+        }
+      }
+      if (foundIdx !== -1) {
+        openTags.splice(foundIdx, 1);
+        out += `</${name}>`;
+      }
+    } else {
+      const openHtml = m[3] ? `<${name} lang="${m[3]}">` : `<${name}>`;
+      openTags.push({ name, openHtml });
+      out += openHtml;
+    }
+    lastIdx = tagRe.lastIndex;
+  }
+
+  if (lastIdx < formatted.length) {
+    const tail = formatted.slice(lastIdx);
+    if (tail.trim().length > 0) hasVisibleText = true;
+    out += tail;
+  }
+
+  if (!hasVisibleText) return '';
+  const suffix = [...openTags]
+    .reverse()
+    .map((t) => `</${t.name}>`)
+    .join('');
+  return `${prefix}${out}${suffix}`;
+}
+
 export function formatInlineNissayaHtml(pairs, paliScript = 'roman') {
   if (!Array.isArray(pairs) || pairs.length === 0) return '';
+  const openTags = [];
   return pairs
     .map((pair) => {
       if (!Array.isArray(pair)) return '';
@@ -1080,7 +1140,9 @@ export function formatInlineNissayaHtml(pairs, paliScript = 'roman') {
       const rawPali = String(pair[1] ?? '').trim();
       if (!rawTarget && !rawPali) return '';
       if (!rawPali) {
-        return `<span class="reader-inissaya-pair"><span class="reader-inissaya-target">${escapeHtml(rawTarget)}</span></span>`;
+        const targetRendered = renderBalancedInlineTarget(rawTarget, openTags);
+        if (!targetRendered) return '';
+        return `<span class="reader-inissaya-pair"><span class="reader-inissaya-target">${targetRendered}</span></span>`;
       }
       const m = rawTarget.match(/^(.*?)([,.;:!?…—–'"’”।॥၊။，。！？；：、]+)$/);
       const hasLead = Boolean(m && m[1].trim().length > 0);
@@ -1090,8 +1152,9 @@ export function formatInlineNissayaHtml(pairs, paliScript = 'roman') {
         paliScript && paliScript !== 'roman'
           ? convertPaliScript(rawPali, paliScript) || rawPali
           : rawPali;
-      const targetHtml = targetBody
-        ? `<span class="reader-inissaya-target">${escapeHtml(targetBody)}</span> `
+      const targetRendered = targetBody ? renderBalancedInlineTarget(targetBody, openTags) : '';
+      const targetHtml = targetRendered
+        ? `<span class="reader-inissaya-target">${targetRendered}</span> `
         : '';
       const paliHtml = `<span class="reader-inissaya-pali">(<span class="reader-inissaya-pali-text" lang="pi" data-pali-raw="${escapeHtml(rawPali)}">${escapeHtml(convertedPali)}</span>)</span>`;
       const punctHtml = trailingPunct ? escapeHtml(trailingPunct) : '';

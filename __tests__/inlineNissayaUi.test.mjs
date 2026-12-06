@@ -399,6 +399,32 @@ test('formatInlineNissayaHtml renders pairs, places trailing punctuation outside
   assert.match(myHtml, /data-pali-raw="verañjāyaṃ">\[myanmar:verañjāyaṃ\]<\/span>/);
 });
 
+test('formatInlineNissayaHtml renders safe inline formatting tags, balances split tags, strips <p>, and escapes unsafe tags', () => {
+  const { formatInlineNissayaHtml } = loadReaderViewExports();
+
+  const html = formatInlineNissayaHtml([
+    ['feeling born of eye-contact (<i>cakkhusamphassajā vedanā</i>),', 'cakkhusamphassajā vedanā'],
+    ["<i lang='pi'>pāda</i>", 'pāda'],
+    ['<b>Harmful</b> <mark>note</mark>', ''],
+    ['<p>', ''],
+    ['(', ''],
+    ['<i>', ''],
+    ['evaṃ', 'evaṃ'],
+    ['</i>', ''],
+    ['),', ''],
+    ['<i onclick="alert(1)">bad</i>', ''],
+  ]);
+
+  assert.match(html, /feeling born of eye-contact \(<i>cakkhusamphassajā vedanā<\/i>\)/);
+  assert.doesNotMatch(html, /&lt;i&gt;cakkhusamphassajā/);
+  assert.match(html, /<i lang="pi">pāda<\/i>/);
+  assert.match(html, /<b>Harmful<\/b> <mark>note<\/mark>/);
+  assert.doesNotMatch(html, /<p>/);
+  assert.match(html, /<span class="reader-inissaya-target"><i>evaṃ<\/i><\/span> <span class="reader-inissaya-pali">/);
+  assert.match(html, /&lt;i onclick=&quot;alert\(1\)&quot;&gt;bad/);
+  assert.doesNotMatch(html, /onclick="/);
+});
+
 test('injectTranslationsIntoHtml renders inline nissaya in nissaya mode and falls back cleanly when missing', () => {
   const { injectPaliSentencesIntoHtml, injectTranslationsIntoHtml } = loadReaderViewExports();
 
