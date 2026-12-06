@@ -1150,7 +1150,7 @@ def save_pack_to_db(
     conn.commit()
 
 
-def _canonical_book_sort_key(book_code: str) -> Tuple[int, int, str]:
+def _canonical_book_sort_key(book_code: str) -> Tuple[int, int, Tuple[Tuple[int, Any], ...]]:
     """Order books canonically: .mul (vin -> s01..s05 -> abh) -> .att -> .tik -> .nrf/other."""
     ext_rank = 3
     if book_code.endswith(".mul"):
@@ -1168,7 +1168,8 @@ def _canonical_book_sort_key(book_code: str) -> Tuple[int, int, str]:
     elif book_code.startswith("abh"):
         pitaka_rank = 2
 
-    return (ext_rank, pitaka_rank, book_code)
+    natural_key = tuple((0, int(tok)) if tok.isdigit() else (1, tok) for tok in re.split(r"(\d+)", book_code))
+    return (ext_rank, pitaka_rank, natural_key)
 
 
 def list_target_chapters(
@@ -1177,7 +1178,7 @@ def list_target_chapters(
     books_filter: Optional[List[str]] = None,
     scope: Optional[str] = None,
     chapters_filter: Optional[List[int]] = None,
-    preset_order: bool = False,
+    preset_order: bool = True,
 ) -> List[Tuple[str, int]]:
     trans_path = db_dir / f"translation_{lang}.db"
     if not trans_path.exists():
@@ -3221,6 +3222,10 @@ def run_self_test() -> int:
     assert _normalize_live_items([{"pairs": [{"trans": "hello", "pali": "tena"}]}], payload=[{"id": "p1"}]) == [
         {"id": "p1", "pairs": [["hello", "tena"]]}
     ]
+    assert sorted(
+        ["abh03m10.mul", "abh03m2.mul", "e0101n.mul", "s0101m.mul", "vin01m.mul"],
+        key=_canonical_book_sort_key,
+    ) == ["vin01m.mul", "s0101m.mul", "abh03m2.mul", "abh03m10.mul", "e0101n.mul"]
 
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
@@ -3321,7 +3326,7 @@ def main() -> int:
             books_filter=books_filter,
             scope=args.scope or None,
             chapters_filter=chapters_filter,
-            preset_order=preset_mode,
+            preset_order=True,
         )
         for bcode, cidx in pairs:
             targets.append((bcode, cidx, lang))
