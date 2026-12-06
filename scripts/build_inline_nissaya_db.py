@@ -145,11 +145,11 @@ RATE_WINDOW_SECONDS = 60
 DEFAULT_RPM_LIMIT = int(os.environ.get("AI_RPM_LIMIT", "3"))
 DEFAULT_TPM_LIMIT = int(os.environ.get("AI_TPM_LIMIT", "250000"))
 DEFAULT_MODEL_QUOTAS: Dict[str, Dict[str, int]] = {
-    "gemini-flash-lite-latest": {"rpm": 14, "tpm": 240_000, "rpd": 495},
-    "gemini-3.1-flash-lite": {"rpm": 14, "tpm": 240_000, "rpd": 495},
-    "gemini-4-hydrogen": {"rpm": 4, "tpm": 240_000, "rpd": 19},
-    "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 19},
-    "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 19},
+    "gemini-flash-lite-latest": {"rpm": 14, "tpm": 240_000, "rpd": 490},
+    "gemini-3.1-flash-lite": {"rpm": 14, "tpm": 240_000, "rpd": 490},
+    "gemini-4-hydrogen": {"rpm": 4, "tpm": 240_000, "rpd": 15},
+    "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 15},
+    "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 15},
     "gemini-4-live": {"rpm": 60, "tpm": 60_000, "rpd": 0},
 }
 
