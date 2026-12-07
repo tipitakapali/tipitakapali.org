@@ -1,33 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-
 /**
  * 404 — Lost in Saṃsāra (Client UI)
  * Rendered by app/not-found.jsx (Server Component with noindex/unique title)
  * and by app/page.js when a client-side book lookup returns 404.
  */
 export default function NotFoundView() {
-  const [countdown, setCountdown] = useState(3);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCountdown((c) => (c > 1 ? c - 1 : 1));
-    }, 1000);
-
-    const timer = setTimeout(() => {
-      window.location.replace('/');
-    }, 2800);
-
-    return () => {
-      clearInterval(interval);
-      clearTimeout(timer);
-    };
-  }, []);
-
   return (
     <>
-      <meta httpEquiv="refresh" content="3; url=/" />
 
       <div className="relative isolate flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[var(--bg-primary)] px-6 py-12 sm:py-16 text-center">
         <div
@@ -63,23 +43,9 @@ export default function NotFoundView() {
           </p>
 
           <p className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] leading-relaxed text-[var(--text-muted)] sm:text-[14px]">
-            <span>Redirecting you to the Chaṭṭha Saṅgāyana Tipiṭaka at</span>
+            <span>Return to the Chaṭṭha Saṅgāyana Tipiṭaka at</span>
             <span className="font-semibold text-[var(--accent)]">TipitakaPali.org</span>
-            <span className="hidden sm:inline opacity-30">·</span>
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--bg-card)] px-2.5 py-1 font-mono text-[11px] tabular-nums"
-              style={{ borderColor: 'var(--border-color)', color: 'var(--text-muted)' }}
-              aria-live="polite"
-              aria-label={`Redirecting in ${countdown} seconds`}
-            >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" aria-hidden="true" />
-              in {countdown}s
-            </span>
           </p>
-
-          <div className="mt-6 h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-[var(--border-color)]/70 p-[3px]">
-            <div className="h-full w-full origin-left rounded-full bg-[var(--accent)] animate-[shrink_2.8s_linear_forwards]" />
-          </div>
 
           <div className="mt-8">
             <a

@@ -38,13 +38,14 @@ export function readStoredTreePinned() {
   }
 }
 
-export function shouldTreatBookLoadErrorAsNotFound(err, bookInfo) {
+export function shouldTreatBookLoadErrorAsNotFound(err, bookInfo, isKnownSsrRoute = false) {
   const status = err?.status;
   if (status === 404 || status === 400) return true;
+  if (status === 429 || status === 408 || err?.name === 'AbortError') return false;
   if (typeof status === 'number' && status >= 500) return false;
-  // Transport/network failures (no HTTP status) on a known tree book are
+  // Transport/network failures (no HTTP status) on a known tree book or SSR route are
   // transient connectivity/server-resume errors rather than a missing 404 book.
-  if (status == null && bookInfo) return false;
+  if (status == null && (bookInfo || isKnownSsrRoute)) return false;
   return true;
 }
 
@@ -1709,7 +1710,7 @@ export function TabProvider({ children }) {
           setOpenTabs(cleanedTabs);
           setActiveBookCode(nextActive);
           persistTabs(cleanedTabs, nextActive);
-          if (shouldTreatBookLoadErrorAsNotFound(err, bookInfo)) {
+          if (shouldTreatBookLoadErrorAsNotFound(err, bookInfo, Boolean(options.fromSsrRoute))) {
             // Clean from recent history if ever present
             setRecentHistory((prev) => {
               const filtered = prev.filter((h) => h.bookCode !== cleanCode);
@@ -2077,7 +2078,7 @@ export function TabProvider({ children }) {
         setOpenTabs(cleanedTabs);
         setActiveBookCode(nextActive);
         persistTabs(cleanedTabs, nextActive);
-        if (shouldTreatBookLoadErrorAsNotFound(err, bookInfo)) {
+        if (shouldTreatBookLoadErrorAsNotFound(err, bookInfo, Boolean(options.fromSsrRoute))) {
           // Clean from recent history if ever present
           setRecentHistory((prev) => {
             const filtered = prev.filter((h) => h.bookCode !== cleanCode);

@@ -7560,6 +7560,16 @@ const ReaderPane = memo(function ReaderPane({
       const curTab = activeTabRef.current;
       if (!curTab || !containerRef.current) return;
 
+      const bookOpenGuardAt =
+        typeof window !== 'undefined' ? (window.__tpoBookOpenGuardAt || 0) : 0;
+      const hasUserScrolledSinceOpen =
+        lastUserScrollInputAtRef.current > 0 &&
+        lastUserScrollInputAtRef.current > bookOpenGuardAt;
+      if (!hasUserScrolledSinceOpen) {
+        detectActiveEditionPages();
+        return;
+      }
+
       const container = containerRef.current;
       const { top: vpTop } = getViewportBounds();
       const targetY = vpTop + getTopReadingInset();

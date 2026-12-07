@@ -307,6 +307,7 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
         lang: parsed.effectiveLang || undefined,
         l: parsed.effectiveLang || undefined,
         fromTranslationRoute: parsed.fromTranslationRoute,
+        fromSsrRoute: Boolean(initialRoute?.bookCode),
       });
     }
   }, [openBook, openAiChatTab, openSearchModal, updateUrlParams, params, initialRoute]);

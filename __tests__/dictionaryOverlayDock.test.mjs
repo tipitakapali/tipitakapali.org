@@ -884,6 +884,10 @@ test('TabContext avoids false 404 on transient network errors for known books an
   assert.equal(shouldTreatBookLoadErrorAsNotFound(new TypeError('Load failed'), knownBook), false);
   // HTTP 500/503 server restart errors are NOT a 404
   assert.equal(shouldTreatBookLoadErrorAsNotFound(Object.assign(new Error('503'), { status: 503 }), knownBook), false);
+  assert.equal(shouldTreatBookLoadErrorAsNotFound(Object.assign(new Error('429'), { status: 429 }), null), false);
+  assert.equal(shouldTreatBookLoadErrorAsNotFound(Object.assign(new Error('408'), { status: 408 }), null), false);
+  assert.equal(shouldTreatBookLoadErrorAsNotFound(Object.assign(new Error('Aborted'), { name: 'AbortError' }), null), false);
+  assert.equal(shouldTreatBookLoadErrorAsNotFound(new TypeError('Load failed'), null, true), false);
   // Real HTTP 404 / 400 IS a 404 even if bookInfo existed
   assert.equal(shouldTreatBookLoadErrorAsNotFound(Object.assign(new Error('404'), { status: 404 }), knownBook), true);
   assert.equal(shouldTreatBookLoadErrorAsNotFound(Object.assign(new Error('400'), { status: 400 }), knownBook), true);

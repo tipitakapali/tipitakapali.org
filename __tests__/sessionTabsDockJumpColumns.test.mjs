@@ -528,6 +528,14 @@ test('Regression guards for Tasks 1-4: click scroll preservation, fine anchor pr
 
   // Task 3: clicking a word saves getScrollTop() (not containerRef.current?.scrollTop which is 0 in window-scroll)
   assert.match(readerSrc, /saveTabPosition\(activeTab\.bookCode,\s*chapIdx,\s*pNum,\s*getScrollTop\(\),\s*pIdx\)/);
+  assert.match(readerSrc, /const hasUserScrolledSinceOpen =\s*lastUserScrollInputAtRef\.current > 0 &&\s*lastUserScrollInputAtRef\.current > bookOpenGuardAt;\s*if \(!hasUserScrolledSinceOpen\)/);
+
+  const notFoundSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'components/NotFoundView.jsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(notFoundSrc, /httpEquiv=["']refresh["']/);
+  assert.doesNotMatch(notFoundSrc, /window\.location\.replace\(/);
   // Task 3: fine-grained .sent-pair / .reader-trans-block candidates checked before tall .reader-para-row
   assert.match(readerSrc, /const fineCandidates = container\.querySelectorAll\(\s*'\.sent-pair/);
   // Task 1: Pali search hit skips translation blocks but NOT .reader-pali-trans-block
