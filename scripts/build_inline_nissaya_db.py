@@ -2412,8 +2412,11 @@ def align_chapter_with_ai(
         return aligned_cp, cov_cp
 
     eff_batch = max(1, min(20, int(batch_size or 10)))
+    total_batches = (len(target_sentences) + eff_batch - 1) // eff_batch
     for i in range(0, len(target_sentences), eff_batch):
         batch = target_sentences[i : i + eff_batch]
+        batch_num = i // eff_batch + 1
+        batch_t0 = time.time()
         batch_by_id = {s["id"]: s for s in batch}
         payload = []
         for s in batch:
@@ -2457,6 +2460,14 @@ def align_chapter_with_ai(
 
         if newly_saved_this_batch > 0:
             _checkpoint_validated_to_db()
+        if llm_caller is None:
+            dt = time.time() - batch_t0
+            print(
+                f"    [batch {batch_num}/{total_batches}] {book_code} ch{chapter_index} ({lang}): "
+                f"+{newly_saved_this_batch}/{len(batch)} ok | saved={len(validated)}/{len(target_sentences)} | "
+                f"{dt:.1f}s | tok={usage.get('prompt_tokens', 0)}+{usage.get('completion_tokens', 0)}",
+                flush=True,
+            )
 
     # Collect any sentences that failed Pass 1 for Pass 2 repair retry
     failed_for_repair: List[Tuple[Dict[str, Any], List[List[str]], str]] = []
@@ -3466,7 +3477,7 @@ def main() -> int:
             return 1
         model = args.model or DEFAULT_MODELS.get(provider, DEFAULT_MODELS["gemini"])
 
-    effort = args.effort if provider == "agy" else ""
+    effort = args.effort if (provider == "agy" or args.base_url) else ""
     out_conn = init_inline_nissaya_db(out_db_path)
     dpd_lookup = DpdGlossaryLookup(args.db_dir)
     db_lock = threading.Lock()
