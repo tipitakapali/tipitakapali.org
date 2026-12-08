@@ -1457,6 +1457,7 @@ def is_gemma_model(model: str) -> bool:
 
 def _parse_json_response(text: str) -> Dict[str, Any]:
     s = str(text or "").strip()
+    s = re.sub(r"<think>[\s\S]*?</think>", "", s, flags=re.IGNORECASE).strip()
     if not s:
         return {}
     if s.startswith("{"):
@@ -1997,11 +1998,14 @@ def _call_llm_batch_once(
     body = {
         "model": model,
         "temperature": 0.1,
+        "max_tokens": 8192,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_json},
         ],
     }
+    if base_url and effort:
+        body["chat_template_kwargs"] = {"reasoning_effort": effort}
     if not gemma:
         body["response_format"] = {"type": "json_object"}
 
@@ -2018,7 +2022,7 @@ def _call_llm_batch_once(
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
 
-    content = raw["choices"][0]["message"]["content"]
+    content = raw["choices"][0]["message"].get("content") or ""
     parsed = _parse_json_response(content)
     u = raw.get("usage", {})
     usage = {
@@ -2039,6 +2043,7 @@ def _call_batch_resilient(
     max_retries: int,
     base_url: str = "",
     effort: str = "",
+    timeout: int = 120,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     """Calls caller on payload; if JSON decoding fails on a multi-sentence batch, bisects and retries halves."""
     call_kwargs: Dict[str, Any] = {
@@ -2053,6 +2058,8 @@ def _call_batch_resilient(
         call_kwargs["base_url"] = base_url
     if effort:
         call_kwargs["effort"] = effort
+    if timeout and timeout != 120:
+        call_kwargs["timeout"] = timeout
 
     try:
         return caller(**call_kwargs)
@@ -2069,6 +2076,7 @@ def _call_batch_resilient(
                 max_retries,
                 base_url=base_url,
                 effort=effort,
+                timeout=timeout,
             )
             right_items, right_u = _call_batch_resilient(
                 caller,
@@ -2080,6 +2088,7 @@ def _call_batch_resilient(
                 max_retries,
                 base_url=base_url,
                 effort=effort,
+                timeout=timeout,
             )
             return left_items + right_items, {
                 "prompt_tokens": left_u.get("prompt_tokens", 0) + right_u.get("prompt_tokens", 0),
@@ -2251,6 +2260,7 @@ def align_chapter_with_ai(
     model_pool: Optional[ModelPool] = None,
     log_dir: Optional[pathlib.Path] = None,
     wait_for_rpd_reset: bool = False,
+    timeout: int = 120,
 ) -> Dict[str, Any]:
     raw_paras = load_chapter_sentences(
         db_dir,
@@ -2423,6 +2433,7 @@ def align_chapter_with_ai(
                 max_retries=max_retries,
                 base_url=base_url,
                 effort=effort,
+                timeout=timeout,
             )
         except Exception as exc:
             if _is_quota_or_auth_error(exc):
@@ -2489,6 +2500,7 @@ def align_chapter_with_ai(
                     max_retries=max_retries,
                     base_url=base_url,
                     effort=effort,
+                    timeout=timeout,
                 )
                 prompt_tokens += usage.get("prompt_tokens", 0)
                 completion_tokens += usage.get("completion_tokens", 0)
@@ -3226,6 +3238,9 @@ def run_self_test() -> int:
         ["abh03m10.mul", "abh03m2.mul", "e0101n.mul", "s0101m.mul", "vin01m.mul"],
         key=_canonical_book_sort_key,
     ) == ["vin01m.mul", "s0101m.mul", "abh03m2.mul", "abh03m10.mul", "e0101n.mul"]
+    assert _parse_json_response('<think>reasoning...</think>{"items":[{"id":"p1","pairs":[["a","b"]]}]}') == {
+        "items": [{"id": "p1", "pairs": [["a", "b"]]}]
+    }
 
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
@@ -3258,7 +3273,8 @@ def main() -> int:
     parser.add_argument("--provider", choices=["gemini", "vertex", "openrouter", "openai", "agy"], default=DEFAULT_PROVIDER)
     parser.add_argument("--model", default="", help="Single model name (overrides fallback chain)")
     parser.add_argument("--models", default="", help="Comma-separated Gemini fallback model chain")
-    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], default="low", help="Reasoning effort for --provider agy (default: low)")
+    parser.add_argument("--effort", choices=["off", "low", "medium", "high", "xhigh", "max"], default="low", help="Reasoning effort for --provider agy or local --base-url servers (default: low)")
+    parser.add_argument("--timeout", type=int, default=120, help="Per-request HTTP timeout in seconds (default: 120; use 600 for local Colab llama-server)")
     parser.add_argument("--api-key", default="", help="Single explicit API key")
     parser.add_argument("--api-keys", default="", help="Comma-separated Gemini API keys (overrides GEMINI_KEY_<N>)")
     parser.add_argument("--rpm-limit", type=int, default=None, help="Override per-key RPM limit (default: per-model free-tier profile)")
@@ -3506,6 +3522,7 @@ def main() -> int:
             model_pool=model_pool,
             log_dir=args.log_dir,
             wait_for_rpd_reset=args.wait_for_rpd_reset,
+            timeout=args.timeout,
         )
 
     workers = max(1, min(16, int(args.workers or 1)))
