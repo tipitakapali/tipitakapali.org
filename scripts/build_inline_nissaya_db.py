@@ -2005,7 +2005,10 @@ def _call_llm_batch_once(
         ],
     }
     if base_url and effort:
-        body["chat_template_kwargs"] = {"reasoning_effort": effort}
+        ctk: Dict[str, Any] = {"reasoning_effort": effort}
+        if effort == "off":
+            ctk["enable_thinking"] = False
+        body["chat_template_kwargs"] = ctk
     if not gemma:
         body["response_format"] = {"type": "json_object"}
 
