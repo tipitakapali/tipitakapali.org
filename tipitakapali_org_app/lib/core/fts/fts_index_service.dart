@@ -246,6 +246,24 @@ class FtsIndexService {
     }
   }
 
+  static int get _buildBatchSize => Platform.isAndroid ? 2500 : 5000;
+
+  static void _configureBuildPragmas(Database dstDb) {
+    // Indexing writes to a temporary `.tmp` file that is atomically renamed only on
+    // completion, so journal_mode = OFF is safe and avoids extra RAM pressure.
+    dstDb.execute('PRAGMA journal_mode = OFF;');
+    dstDb.execute('PRAGMA temp_store = MEMORY;');
+    dstDb.execute('PRAGMA synchronous = OFF;');
+    final cacheKb = Platform.isAndroid ? -16000 : -64000;
+    dstDb.execute('PRAGMA cache_size = $cacheKb;');
+  }
+
+  static void _yieldBetweenBatches() {
+    if (Platform.isAndroid) {
+      sleep(const Duration(milliseconds: 3));
+    }
+  }
+
   static FtsBuildResult _buildPaliFtsSync({
     required String dbDirPath,
     required bool force,
@@ -294,10 +312,7 @@ class FtsIndexService {
     try {
       final booksMeta = _loadBooksMeta(coreDb);
 
-      dstDb.execute('PRAGMA journal_mode = MEMORY;');
-      dstDb.execute('PRAGMA temp_store = MEMORY;');
-      dstDb.execute('PRAGMA synchronous = OFF;');
-      dstDb.execute('PRAGMA cache_size = -64000;');
+      _configureBuildPragmas(dstDb);
       dstDb.execute('''
         CREATE VIRTUAL TABLE paragraphs_fts USING fts5(
           book_code,
@@ -407,7 +422,7 @@ class FtsIndexService {
     required String outName,
     required void Function(FtsBuildProgress progress) onProgress,
   }) {
-    const batchSize = 5000;
+    final batchSize = _buildBatchSize;
     var indexed = 0;
     var scanned = 0;
     var inTx = 0;
@@ -474,6 +489,7 @@ class FtsIndexService {
           emitter.maybeEmit(scanned);
           if (inTx >= batchSize) {
             dstDb.execute('COMMIT;');
+            _yieldBetweenBatches();
             dstDb.execute('BEGIN;');
             inTx = 0;
           }
@@ -665,10 +681,7 @@ class FtsIndexService {
       final escapedTokenize = tokenizeClause.replaceAll("'", "''");
       final prefixClause = isTrigramLanguage(langCode) ? '' : ',\n        prefix = 3';
 
-      dstDb.execute('PRAGMA journal_mode = MEMORY;');
-      dstDb.execute('PRAGMA temp_store = MEMORY;');
-      dstDb.execute('PRAGMA synchronous = OFF;');
-      dstDb.execute('PRAGMA cache_size = -64000;');
+      _configureBuildPragmas(dstDb);
 
       dstDb.execute(
         'CREATE TABLE IF NOT EXISTS translation_meta (key TEXT PRIMARY KEY, value TEXT);',
@@ -702,7 +715,7 @@ class FtsIndexService {
 
       var inserted = 0;
       var scanned = 0;
-      const batchSize = 5000;
+      final batchSize = _buildBatchSize;
       var inTx = 0;
       final useV2Pack = _tableExists(srcDb, 'chapter_trans_pack') &&
           !_tableExists(srcDb, 'paragraph_translations');
@@ -763,6 +776,7 @@ class FtsIndexService {
                 inTx++;
                 if (inTx >= batchSize) {
                   dstDb.execute('COMMIT;');
+                  _yieldBetweenBatches();
                   dstDb.execute('BEGIN;');
                   inTx = 0;
                 }
@@ -819,6 +833,7 @@ class FtsIndexService {
               emitter.maybeEmit(scanned);
               if (inTx >= batchSize) {
                 dstDb.execute('COMMIT;');
+                _yieldBetweenBatches();
                 dstDb.execute('BEGIN;');
                 inTx = 0;
               }

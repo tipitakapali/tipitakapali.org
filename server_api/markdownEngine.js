@@ -13,7 +13,7 @@ const SITE_URL = "https://tipitakapali.org";
 const DEFAULT_SEO_TITLE =
   "Tipitaka Pali: the complete Tipitaka Canon — with AI & Translations";
 const DEFAULT_SEO_DESCRIPTION =
-  "Read the 217-book Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon in 17 scripts with 23 modern translations, DPD dictionary, 387K+ bold definitions, and fast search.";
+  "Read the Chaṭṭha Saṅgāyana Tipiṭaka - Pāḷi Canon in 17+ scripts with 23+ translations, AI-assisted aids, DPD dictionary, 387K+ definitions, and fast search.";
 
 const TRANSLATION_LANGS = [
   {

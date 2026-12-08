@@ -3,7 +3,7 @@ description: "A new Flutter project."
 
 publish_to: "none"
 
-version: 26.11.30+102
+version: 26.12.08+103
 
 environment:
   sdk: ^3.13.7

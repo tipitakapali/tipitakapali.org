@@ -97,12 +97,43 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
     });
   }
 
+  int _androidWebViewPauseDepth = 0;
+
+  Future<T> _runWithPausedAndroidWebView<T>(
+    Future<T> Function() action,
+  ) async {
+    final shouldPause = !kIsWeb && Platform.isAndroid;
+    if (shouldPause) {
+      _androidWebViewPauseDepth++;
+      if (_androidWebViewPauseDepth == 1) {
+        try {
+          await _webViewController?.pause();
+        } catch (_) {}
+      }
+    }
+    try {
+      return await action();
+    } finally {
+      if (shouldPause) {
+        _androidWebViewPauseDepth =
+            (_androidWebViewPauseDepth - 1).clamp(0, 1000);
+        if (_androidWebViewPauseDepth == 0) {
+          try {
+            await _webViewController?.resume();
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
   Future<void> _maybeShowUpdatesDialog() async {
     if (_updateDialogShown || !mounted) return;
     final state = ref.read(downloadControllerProvider);
     if (state.availableUpdates.isEmpty || state.updateDialogDismissed) return;
     _updateDialogShown = true;
-    final updated = await DatabaseUpdatesDialog.show(context);
+    final updated = await _runWithPausedAndroidWebView(
+      () => DatabaseUpdatesDialog.show(context),
+    );
     if (updated == true && mounted) {
       final server = ref.read(tipitakaLocalServerProvider);
       await server.invalidateDatabases();
@@ -388,8 +419,10 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
   }
 
   Future<void> _openDatabaseManager() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const DatabaseManagerScreen()),
+    await _runWithPausedAndroidWebView(
+      () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const DatabaseManagerScreen()),
+      ),
     );
     if (!mounted) return;
     final server = ref.read(tipitakaLocalServerProvider);
@@ -410,14 +443,16 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
       await server.invalidateDatabases();
       if (!mounted) return false;
     }
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => LanguageDownloadDialog(
-        langCode: langCode,
-        label: label,
-        isUpdate: isUpdate,
-        enableOnComplete: enableOnComplete,
+    final ok = await _runWithPausedAndroidWebView(
+      () => showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => LanguageDownloadDialog(
+          langCode: langCode,
+          label: label,
+          isUpdate: isUpdate,
+          enableOnComplete: enableOnComplete,
+        ),
       ),
     );
     if (ok == true && mounted) {
@@ -547,10 +582,12 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
 
   Future<bool> _handlePaliSentencesDownloadRequest() async {
     if (!mounted) return false;
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const PaliSentencesDownloadDialog(),
+    final ok = await _runWithPausedAndroidWebView(
+      () => showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PaliSentencesDownloadDialog(),
+      ),
     );
     if (ok == true && mounted) {
       await ref.read(tipitakaLocalServerProvider).invalidateDatabases();
@@ -658,11 +695,15 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
           body: Column(
             children: [
               if (viewPadding.top > 0)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                Container(
                   color: topBarColor,
                   height: viewPadding.top,
                   width: double.infinity,
+                ),
+              if (_progress > 0 && _progress < 1)
+                LinearProgressIndicator(
+                  value: _progress,
+                  minHeight: 2,
                 ),
               Expanded(
                 child: SafeArea(
@@ -682,24 +723,13 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
                           builder(context, serverUri)
                         else
                           _buildInAppWebView(serverUri),
-                        if (_progress > 0 && _progress < 1)
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            child: LinearProgressIndicator(
-                              value: _progress,
-                              minHeight: 2,
-                            ),
-                          ),
                       ],
                     ),
                   ),
                 ),
               ),
               if (viewPadding.bottom > 0)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                Container(
                   color: bottomBarColor,
                   height: viewPadding.bottom,
                   width: double.infinity,
@@ -771,7 +801,7 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
         javaScriptEnabled: true,
         domStorageEnabled: true,
         databaseEnabled: true,
-        transparentBackground: true,
+        transparentBackground: !Platform.isAndroid,
         useHybridComposition: true,
         allowsBackForwardNavigationGestures: true,
         mediaPlaybackRequiresUserGesture: false,
@@ -937,7 +967,11 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
         );
       },
       onRenderProcessGone: (controller, _) async {
-        await _ensureServerAlive(reloadIfSamePort: true);
+        await _ensureServerAlive();
+        if (!mounted) return;
+        setState(() {
+          _webViewEpoch++;
+        });
       },
       onReceivedError: (controller, request, error) async {
         if (request.isForMainFrame != true) return;
