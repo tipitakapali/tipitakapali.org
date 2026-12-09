@@ -1447,7 +1447,17 @@ def _parse_agy_cli_output(stdout: str) -> Tuple[List[Dict[str, Any]], Dict[str, 
         if parsed is None and "items" in envelope:
             parsed = envelope
 
-    items = parsed.get("items", []) if isinstance(parsed, dict) else []
+    if isinstance(parsed, list):
+        items = parsed
+    elif isinstance(parsed, dict):
+        items = parsed.get("items")
+        if not isinstance(items, list):
+            items = next(
+                (v for v in parsed.values() if isinstance(v, list) and (not v or isinstance(v[0], dict))),
+                [],
+            )
+    else:
+        items = []
     return (items if isinstance(items, list) else []), usage
 
 
@@ -2010,7 +2020,17 @@ def _call_llm_batch_once(
             ctk["enable_thinking"] = False
         body["chat_template_kwargs"] = ctk
     if not gemma:
-        body["response_format"] = {"type": "json_object"}
+        if base_url:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "inline_nissaya",
+                    "strict": True,
+                    "schema": AGY_JSON_SCHEMA,
+                },
+            }
+        else:
+            body["response_format"] = {"type": "json_object"}
 
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -2032,7 +2052,17 @@ def _call_llm_batch_once(
         "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
         "completion_tokens": int(u.get("completion_tokens", 0) or 0),
     }
-    items = parsed.get("items", []) if isinstance(parsed, dict) else []
+    if isinstance(parsed, list):
+        items = parsed
+    elif isinstance(parsed, dict):
+        items = parsed.get("items")
+        if not isinstance(items, list):
+            items = next(
+                (v for v in parsed.values() if isinstance(v, list) and (not v or isinstance(v[0], dict))),
+                [],
+            )
+    else:
+        items = []
     return (items if isinstance(items, list) else []), usage
 
 
@@ -2449,6 +2479,7 @@ def align_chapter_with_ai(
         prompt_tokens += usage.get("prompt_tokens", 0)
         completion_tokens += usage.get("completion_tokens", 0)
         newly_saved_this_batch = 0
+        first_fail_reason = ""
         for it in items:
             if isinstance(it, dict) and it.get("id") and isinstance(it.get("pairs"), list):
                 sid = str(it["id"])
@@ -2460,15 +2491,28 @@ def align_chapter_with_ai(
                     if m["passed"]:
                         validated[sid] = (cleaned, m)
                         newly_saved_this_batch += 1
+                    elif not first_fail_reason:
+                        first_fail_reason = m["error_reason"]
+
+        if newly_saved_this_batch < len(batch) and not first_fail_reason:
+            for s in batch:
+                if s["id"] not in validated:
+                    first_fail_reason = f"missing id {s['id']}"
+                    break
 
         if newly_saved_this_batch > 0:
             _checkpoint_validated_to_db()
         if llm_caller is None:
             dt = time.time() - batch_t0
+            diag = (
+                f" | got={len(items)} err={first_fail_reason[:120]}"
+                if newly_saved_this_batch < len(batch) and first_fail_reason
+                else ""
+            )
             print(
                 f"    [batch {batch_num}/{total_batches}] {book_code} ch{chapter_index} ({lang}): "
                 f"+{newly_saved_this_batch}/{len(batch)} ok | saved={len(validated)}/{len(target_sentences)} | "
-                f"{dt:.1f}s | tok={usage.get('prompt_tokens', 0)}+{usage.get('completion_tokens', 0)}",
+                f"{dt:.1f}s | tok={usage.get('prompt_tokens', 0)}+{usage.get('completion_tokens', 0)}{diag}",
                 flush=True,
             )
 
