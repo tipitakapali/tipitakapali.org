@@ -61,6 +61,8 @@ export async function generateMetadata({ params }) {
 
   if (parsed.redirectTo) {
     return {
+      title: { absolute: 'Redirecting to Canonical Page | Tipiṭaka Pāḷi' },
+      description: 'Redirecting to the canonical Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi page on TipitakaPali.org.',
       alternates: { canonical: `${SITE_URL}${parsed.redirectTo}` },
       robots: { index: false, follow: true },
     };

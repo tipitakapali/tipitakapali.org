@@ -218,6 +218,24 @@ export default async function TranslationPage({ params }) {
             chapterNum: parsed.chapterNum,
             canonicalUrl: effectiveCanonicalUrl,
             fromTranslationRoute: true,
+            ssrBookPreview:
+              !parsed.chapterNum && hasTranslation && chapterContent?.paragraphs?.length
+                ? {
+                    bookCode: parsed.bookCode,
+                    langCode: parsed.translationLang,
+                    langNative: seo.langMeta?.native || parsed.translationLang,
+                    langName: seo.langMeta?.name || parsed.translationLang,
+                    langBcp47: seo.langMeta?.bcp47 || parsed.translationLang,
+                    commonName: seo.commonName || null,
+                    description: seo.description,
+                    chapterIndex: chapterContent.chapterIndex ?? 0,
+                    chapterTitle: parsed.chaptersForBook?.[chapterContent.chapterIndex ?? 0]?.title || null,
+                    paragraphs: chapterContent.paragraphs
+                      .filter((p) => p.translation)
+                      .slice(0, 12)
+                      .map((p) => ({ paraIndex: p.paraIndex, pali: p.pali || null, translation: p.translation })),
+                  }
+                : null,
           }}
         />
       </Suspense>

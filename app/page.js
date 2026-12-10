@@ -26,6 +26,7 @@ import {
   isValidTranslationLang,
   getTranslationLangMeta,
   getPaliScriptMeta,
+  getLocalizedSiteDescription,
 } from '../services/seoMetadata';
 
 export function MainAppContent({ params: rawParams, ssrContent = null, initialRoute = null }) {
@@ -34,13 +35,14 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
   const { settings } = useThemeSettings();
   const hasInitializedRef = useRef(false);
 
-  const { pageTitle, pageDesc, canonicalUrl, preserveSsrMeta } = useMemo(() => {
+  const { pageTitle, pageDesc, canonicalUrl, preserveSsrMeta, documentLang } = useMemo(() => {
     if (isNotFound) {
       return {
         pageTitle: 'Lost in Saṃsāra (404) — Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi',
         pageDesc: 'The requested page could not be found on TipitakaPali.org. Return to the Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon.',
         canonicalUrl: null,
         preserveSsrMeta: false,
+        documentLang: 'en',
       };
     }
 
@@ -50,18 +52,29 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
         pageDesc: 'AI-powered Dhamma research companion for the Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon with concept-group search, bold definitions, and canonical citations.',
         canonicalUrl: `${SITE_URL}/`,
         preserveSsrMeta: false,
+        documentLang: 'en',
       };
     }
 
     if (!activeTab) {
       const isNonRoman = settings?.paliScript && settings.paliScript !== 'roman';
+      const initLang = initialRoute?.translationLang ? getTranslationLangMeta(initialRoute.translationLang) : null;
+      const initScript = initialRoute?.scriptPrefix ? getPaliScriptMeta(initialRoute.scriptPrefix) : null;
+      const docLang = initLang
+        ? initLang.bcp47
+        : initScript
+          ? initScript.bcp47
+          : initialRoute?.bookCode
+            ? 'pi'
+            : 'en';
       return {
         pageTitle: isNonRoman
           ? `${convertPaliScript('Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi', settings.paliScript)} — TipitakaPali.org`
           : DEFAULT_SEO_TITLE,
-        pageDesc: DEFAULT_SEO_DESCRIPTION,
+        pageDesc: initLang ? getLocalizedSiteDescription(initLang.code) : DEFAULT_SEO_DESCRIPTION,
         canonicalUrl: `${SITE_URL}/`,
         preserveSsrMeta: false,
+        documentLang: docLang,
       };
     }
 
@@ -153,13 +166,18 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
       docTitle = `${bookTitle}${langSuffix} | ${fullAppTitle}`;
     }
 
+    const docLang = langMeta
+      ? langMeta.bcp47
+      : (getPaliScriptMeta(routeScriptPrefix)?.bcp47 || (cleanCode ? 'pi' : 'en'));
+
     return {
       pageTitle: docTitle,
       pageDesc: langMeta
-        ? `Read ${subject} in ${langMeta.native} (${langMeta.name}) alongside original Pāḷi with DPD dictionary, 387K+ bold definitions, and fast full-text search.`
+        ? getLocalizedSiteDescription(langMeta.code)
         : `Read ${subject} in original Pāḷi (17 scripts) with 23 modern translations, DPD dictionary, 387K+ bold definitions, and fast full-text search.`,
       canonicalUrl: computedCanonicalUrl,
       preserveSsrMeta: sameAsInitialSsr,
+      documentLang: docLang,
     };
   }, [
     isNotFound,
@@ -180,6 +198,10 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
+    if (documentLang && document.documentElement && document.documentElement.lang !== documentLang) {
+      document.documentElement.lang = documentLang;
+    }
+
     // On SSR /book/*, /chapter/*, or /translation/* routes, keep SSR metadata intact until activeTab loads
     const pathname = window.location?.pathname || '/';
     if (!activeTab && !isNotFound && (pathname.startsWith('/book/') || pathname.startsWith('/chapter/') || pathname.startsWith('/translation/'))) {
@@ -191,7 +213,11 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
     }
 
     const setMetaContent = (selector, attrName, attrVal, content) => {
-      let el = document.querySelector(selector);
+      const matches = document.querySelectorAll(selector);
+      let el = matches[0] || null;
+      for (let i = 1; i < matches.length; i++) {
+        matches[i].remove();
+      }
       if (!el) {
         el = document.createElement('meta');
         el.setAttribute(attrName, attrVal);
@@ -238,7 +264,7 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
     ];
 
     return () => timers.forEach(t => clearTimeout(t));
-  }, [pageTitle, pageDesc, canonicalUrl, preserveSsrMeta, activeTab, isNotFound]);
+  }, [pageTitle, pageDesc, canonicalUrl, preserveSsrMeta, documentLang, activeTab, isNotFound]);
 
   // Listen for dynamic hash navigation (e.g. user changes URL hash or clicks an anchor link)
   useEffect(() => {
@@ -380,7 +406,7 @@ export function MainAppContent({ params: rawParams, ssrContent = null, initialRo
                 : 'app-body flex-1 min-h-0 flex overflow-hidden relative w-full max-w-full'
             }
           >
-            <ReaderView ssrContent={ssrContent} />
+            <ReaderView ssrContent={ssrContent} ssrBookPreview={initialRoute?.ssrBookPreview || null} />
           </div>
           {!isAiTab && activeTab?.bookCode && <Footer />}
         </div>

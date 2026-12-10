@@ -70,8 +70,8 @@ test('All 217 books x 17 Pali scripts & 217 books x 23 translations have 100% un
     seenTitles.set(meta.title, label);
 
     assert.ok(
-      meta.description.length >= 110 && meta.description.length <= 160,
-      `Description out of [110, 160] for ${label}: len=${meta.description.length} ("${meta.description}")`
+      meta.description.length >= 135 && meta.description.length <= 160,
+      `Description out of [135, 160] for ${label}: len=${meta.description.length} ("${meta.description}")`
     );
     assert.ok(!LONE_SURROGATE_RE.test(meta.description), `Broken UTF-16 surrogate in description for ${label}`);
     assert.ok(!seenDescs.has(meta.description), `Duplicate description: ${label} vs ${seenDescs.get(meta.description)}`);
@@ -115,7 +115,7 @@ test('All 217 books x 17 Pali scripts & 217 books x 23 translations have 100% un
       assert.equal(sm.alternatesLanguages['x-default'], `${seoMod.SITE_URL}/book/${code}`);
       assert.equal(sm.alternatesLanguages[sc.bcp47], `${seoMod.SITE_URL}/book/${sc.code}.${code}`);
       assert.ok(sm.title.length >= 42);
-      assert.ok(sm.description.length >= 110 && sm.description.length <= 160);
+      assert.ok(sm.description.length >= 135 && sm.description.length <= 160, `Short script desc (${sm.description.length}) on ${sc.code}.${code}: ${sm.description}`);
       assert.ok(!LONE_SURROGATE_RE.test(sm.title) && !LONE_SURROGATE_RE.test(sm.description));
       assert.ok(!seenTitles.has(sm.title), `Duplicate title on ${sc.code}.${code}`);
       seenTitles.set(sm.title, `script:${sc.code}:${code}`);
@@ -164,7 +164,7 @@ test('All 2,695 chapters (including duplicate chapter titles) produce unique tit
       for (const v of variants) {
         const m = seoMod.buildBookSeoMetadata(code, entry, chs, v.opts);
         assert.ok(m.title.length >= 42, `Short chapter title for ${v.path}: ${m.title}`);
-        assert.ok(m.description.length >= 110 && m.description.length <= 160, `Bad chapter desc len (${m.description.length}) for ${v.path}`);
+        assert.ok(m.description.length >= 135 && m.description.length <= 160, `Bad chapter desc len (${m.description.length}) for ${v.path}: ${m.description}`);
         assert.ok(!seenTitles.has(m.title), `Duplicate chapter title for ${v.path} vs ${seenTitles.get(m.title)}`);
         seenTitles.set(m.title, v.path);
         assert.ok(!seenDescs.has(m.description), `Duplicate chapter desc for ${v.path} vs ${seenDescs.get(m.description)}`);

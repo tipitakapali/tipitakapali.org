@@ -4993,6 +4993,7 @@ const ReaderPane = memo(function ReaderPane({
   tab,
   isVisible,
   isActive,
+  ssrBookPreview = null,
   isColumnsMode,
   useWindowScroll = false,
   isParallelSyncActive,
@@ -8484,6 +8485,7 @@ const ReaderPane = memo(function ReaderPane({
           <BookTocView
             tab={activeTab}
             isColumnsMode={isColumnsMode}
+            ssrBookPreview={ssrBookPreview}
             onCloseColumn={(e) => closeTab(activeTab.bookCode, e)}
           />
         </main>
@@ -8581,13 +8583,23 @@ const ReaderPane = memo(function ReaderPane({
           )}
           {isColumnsMode ? (
             <>
-              <span
-                onClick={handleChapterBreadcrumbClick}
-                className="column-live-title truncate font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
-                title={`${bookDisplayTitle}${columnLiveTitle !== bookDisplayTitle ? ` › ${columnLiveTitle}` : ''}`}
-              >
-                {columnLiveTitle}
-              </span>
+              {isActive ? (
+                <h1
+                  onClick={handleChapterBreadcrumbClick}
+                  className="column-live-title truncate font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors m-0 text-inherit"
+                  title={`${bookDisplayTitle}${columnLiveTitle !== bookDisplayTitle ? ` › ${columnLiveTitle}` : ''}`}
+                >
+                  {columnLiveTitle}
+                </h1>
+              ) : (
+                <span
+                  onClick={handleChapterBreadcrumbClick}
+                  className="column-live-title truncate font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
+                  title={`${bookDisplayTitle}${columnLiveTitle !== bookDisplayTitle ? ` › ${columnLiveTitle}` : ''}`}
+                >
+                  {columnLiveTitle}
+                </span>
+              )}
               {columnLiveTitle !== bookDisplayTitle && (
                 <span
                   onClick={handleBookClick}
@@ -8612,23 +8624,43 @@ const ReaderPane = memo(function ReaderPane({
                   <span className="opacity-40 select-none">›</span>
                 </>
               )}
-              <span
-                onClick={handleBookClick}
-                className="current truncate font-semibold text-[var(--accent)] hover:underline cursor-pointer transition-colors"
-                title="Open book outline"
-              >
-                {bookDisplayTitle}
-              </span>
+              {isActive && !(currentChap && capitalizePali(currentChap.title) !== capitalizePali(activeTab.title)) ? (
+                <h1
+                  onClick={handleBookClick}
+                  className="current truncate font-semibold text-[var(--accent)] hover:underline cursor-pointer transition-colors m-0 text-inherit"
+                  title="Open book outline"
+                >
+                  {bookDisplayTitle}
+                </h1>
+              ) : (
+                <span
+                  onClick={handleBookClick}
+                  className="current truncate font-semibold text-[var(--accent)] hover:underline cursor-pointer transition-colors"
+                  title="Open book outline"
+                >
+                  {bookDisplayTitle}
+                </span>
+              )}
               {currentChap && capitalizePali(currentChap.title) !== capitalizePali(activeTab.title) && (
                 <>
                   <span className="opacity-40 select-none">›</span>
-                  <span
-                    onClick={handleChapterBreadcrumbClick}
-                    className="truncate text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer hover:underline transition-colors"
-                    title="Scroll to chapter"
-                  >
-                    {chapDisplayTitle}
-                  </span>
+                  {isActive ? (
+                    <h1
+                      onClick={handleChapterBreadcrumbClick}
+                      className="truncate text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer hover:underline transition-colors m-0 text-inherit font-semibold"
+                      title="Scroll to chapter"
+                    >
+                      {chapDisplayTitle}
+                    </h1>
+                  ) : (
+                    <span
+                      onClick={handleChapterBreadcrumbClick}
+                      className="truncate text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer hover:underline transition-colors"
+                      title="Scroll to chapter"
+                    >
+                      {chapDisplayTitle}
+                    </span>
+                  )}
                 </>
               )}
             </>
@@ -8939,7 +8971,7 @@ const ReaderPane = memo(function ReaderPane({
   );
 });
 
-export default function ReaderView({ ssrContent = null } = {}) {
+export default function ReaderView({ ssrContent = null, ssrBookPreview = null } = {}) {
   const {
     openTabs = [],
     activeTab,
@@ -9490,9 +9522,10 @@ export default function ReaderView({ ssrContent = null } = {}) {
               : null);
 
           return (
-            <ReaderPane
+              <ReaderPane
               key={tab.bookCode}
               tab={tab}
+              ssrBookPreview={ssrBookPreview}
               isVisible={isPaneVisible}
               isActive={isPaneActive}
               isColumnsMode={isColumnsMode}

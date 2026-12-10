@@ -178,10 +178,14 @@ export default function SsrBookArticle({
       </nav>
 
       <header className="ssr-reader-header">
-        <h1 className="ssr-reader-h1">
-          {isChapterPage
-            ? `${seo.displayChapterTitle || `Chapter ${seo.chapterNum}`} — ${seo.displayTitle}`
-            : seo.displayTitle}
+        <h1 className="ssr-reader-h1" lang={transLangTag || paliLangTag}>
+          {langMeta
+            ? isChapterPage
+              ? `${seo.displayChapterTitle || `Chapter ${seo.chapterNum}`} — ${seo.displayTitle} (${langMeta.native})`
+              : `${seo.commonName && seo.commonName.toLowerCase() !== seo.displayTitle.toLowerCase() ? `${seo.commonName} — ${seo.displayTitle}` : seo.displayTitle} (${langMeta.native})`
+            : isChapterPage
+              ? `${seo.displayChapterTitle || `Chapter ${seo.chapterNum}`} — ${seo.displayTitle}`
+              : seo.displayTitle}
         </h1>
         {seo.commonName && seo.commonName.toLowerCase() !== seo.displayTitle.toLowerCase() && (
           <p className="ssr-reader-common-name">{seo.commonName}</p>

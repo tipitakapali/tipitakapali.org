@@ -1244,6 +1244,15 @@ export function TabProvider({ children }) {
         if (langKey) {
           updateSetting('translations', (prevTrans) => {
             const base = prevTrans || {};
+            if (options.fromTranslationRoute) {
+              const isolated = {};
+              for (const k of Object.keys(base)) {
+                isolated[k] = false;
+              }
+              isolated.pali = true;
+              isolated[langKey] = true;
+              return isolated;
+            }
             if (base[langKey]) return prevTrans;
             return { ...base, [langKey]: true };
           });
@@ -1680,6 +1689,7 @@ export function TabProvider({ children }) {
             currentChapterIdx: null,
             viewMode: 'toc',
             isTocView: true,
+            routeTransLang: options.fromTranslationRoute ? requestedCleanLang : (tabTransRouteLangRef.current[cleanCode] || null),
           };
           const nextTabs2 = insertOrUpdateTabInList(openTabsRef.current, newTocTab, {
             isSingleMode,

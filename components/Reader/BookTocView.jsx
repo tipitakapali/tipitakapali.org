@@ -18,7 +18,7 @@ function getTocItemHierarchy(item) {
   return { depth: 4, type: 'subsubhead' };
 }
 
-export default function BookTocView({ tab: propTab = null, isColumnsMode = false, onCloseColumn = null }) {
+export default function BookTocView({ tab: propTab = null, isColumnsMode = false, onCloseColumn = null, ssrBookPreview = null }) {
   const { activeTab: ctxActiveTab, openBook, loadingBook } = useTabs();
   const activeTab = propTab || ctxActiveTab;
   const { settings } = useThemeSettings();
@@ -69,6 +69,15 @@ export default function BookTocView({ tab: propTab = null, isColumnsMode = false
 
   if (!activeTab) return null;
 
+  const preview =
+    ssrBookPreview && ssrBookPreview.bookCode === activeTab?.bookCode
+      ? ssrBookPreview
+      : null;
+  const tocDisplayTitle = convertPaliScript(capitalizePali(activeTab.title), settings?.paliScript);
+  const tocH1Text = preview
+    ? `${preview.commonName && preview.commonName.toLowerCase() !== tocDisplayTitle.toLowerCase() ? `${preview.commonName} — ${tocDisplayTitle}` : tocDisplayTitle} (${preview.langNative})`
+    : tocDisplayTitle;
+
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-primary)] overflow-hidden">
       {/* Header — compact 1-line to maximize reading space */}
@@ -78,8 +87,11 @@ export default function BookTocView({ tab: propTab = null, isColumnsMode = false
             <div className="w-7 h-7 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">
               <BookOpen size={14} className="text-[var(--accent)]" />
             </div>
-            <h1 className="toc-pali-title text-sm sm:text-[15px] font-bold text-[var(--text-primary)] leading-none truncate shrink min-w-0">
-              {convertPaliScript(capitalizePali(activeTab.title), settings?.paliScript)}
+            <h1
+              className="toc-pali-title text-sm sm:text-[15px] font-bold text-[var(--text-primary)] leading-none truncate shrink min-w-0"
+              lang={preview?.langBcp47 || undefined}
+            >
+              {tocH1Text}
             </h1>
             {(activeTab.nikaya || activeTab.category) && (
               <span className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${currentPitaka ? `toc-reading-${currentPitaka}` : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-muted)]'}`}>
@@ -138,6 +150,37 @@ export default function BookTocView({ tab: propTab = null, isColumnsMode = false
       {/* TOC List — scrollable */}
       <div ref={listRef} className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 bg-[var(--bg-primary)]">
         <div className="max-w-3xl mx-auto w-full space-y-1">
+          {preview && preview.paragraphs?.length > 0 && !filterQuery && (
+            <section
+              className="mb-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]/55 p-4 space-y-2.5"
+              lang={preview.langBcp47 || undefined}
+              aria-label={`${preview.langName} translation preview`}
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs font-semibold text-[var(--accent)]">
+                  {preview.langNative} ({preview.langName})
+                  {preview.chapterTitle ? ` · ${capitalizePali(preview.chapterTitle)}` : ''}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleChapterClick(preview.chapterIndex ?? 0)}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white hover:opacity-90 transition cursor-pointer"
+                >
+                  Read Chapter →
+                </button>
+              </div>
+              {preview.description && (
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">{preview.description}</p>
+              )}
+              <div className="space-y-2 pt-1 border-t border-[var(--border-color)]/60">
+                {preview.paragraphs.slice(0, 6).map((p, idx) => (
+                  <p key={`${p.paraIndex}-${idx}`} className="text-sm text-[var(--text-primary)] leading-relaxed">
+                    {p.translation}
+                  </p>
+                ))}
+              </div>
+            </section>
+          )}
           {isTocLoading ? (
             <div className="flex flex-col items-center justify-center py-20 text-center select-none animate-fade-in">
               <div className="relative flex items-center justify-center mb-4">
@@ -184,7 +227,16 @@ export default function BookTocView({ tab: propTab = null, isColumnsMode = false
                 itemClass += 'hover:bg-[var(--bg-secondary)] ';
               }
 
-              return (
+              const preview =
+    ssrBookPreview && ssrBookPreview.bookCode === activeTab?.bookCode
+      ? ssrBookPreview
+      : null;
+  const tocDisplayTitle = convertPaliScript(capitalizePali(activeTab.title), settings?.paliScript);
+  const tocH1Text = preview
+    ? `${preview.commonName && preview.commonName.toLowerCase() !== tocDisplayTitle.toLowerCase() ? `${preview.commonName} — ${tocDisplayTitle}` : tocDisplayTitle} (${preview.langNative})`
+    : tocDisplayTitle;
+
+  return (
                 <div
                   key={item.originalIdx}
                   onClick={() => handleSelectTocItem(item)}

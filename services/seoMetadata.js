@@ -539,18 +539,24 @@ function trimPiece(str, maxUnits) {
   return `${safe.replace(/[,;:\-–\s]+$/, "")}…`;
 }
 
-function truncateDescription(text, maxLen = 160) {
+function truncateDescription(text, maxLen = 160, minLen = 0) {
   const normalized = String(text || "")
     .replace(/\s+/g, " ")
     .trim();
   if (normalized.length <= maxLen) return normalized;
   const cut = sliceUtf16Safe(normalized, maxLen - 1);
   const lastSpace = cut.lastIndexOf(" ");
-  const safe = lastSpace > 90 ? cut.slice(0, lastSpace) : cut;
+  const minSpaceFloor = minLen > 0 ? Math.max(90, minLen - 2) : 90;
+  const safe = lastSpace >= minSpaceFloor ? cut.slice(0, lastSpace) : cut;
   return `${safe.replace(/[,;:\-–\s.]+$/, "")}.`;
 }
 
-function ensureDescriptionBounds(candidates, minLen = 110, maxLen = 160) {
+function ensureDescriptionBounds(
+  candidates,
+  minLen = 135,
+  maxLen = 160,
+  customPaddings = null,
+) {
   const normalized = candidates
     .filter(Boolean)
     .map((c) => String(c).replace(/\s+/g, " ").trim());
@@ -560,16 +566,22 @@ function ensureDescriptionBounds(candidates, minLen = 110, maxLen = 160) {
   );
   if (exact) return exact;
 
+  const paddings =
+    Array.isArray(customPaddings) && customPaddings.length > 0
+      ? customPaddings
+      : [
+          " Includes DPD dictionary, 387K+ bold definitions & Tipiṭaka Pāḷi search.",
+          " Complete Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon on TipitakaPali.org.",
+          " Explore Tipiṭaka Pāḷi Canon with DPD dictionary & fast search.",
+          " On TipitakaPali.org.",
+        ];
+
   // If any candidate is shorter than minLen, pad cleanly without exceeding maxLen
-  const shortCand = normalized.find((c) => c.length < minLen);
-  if (shortCand) {
-    const paddings = [
-      " Includes DPD dictionary, 387K+ bold definitions & Tipiṭaka Pāḷi search.",
-      " Complete Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon on TipitakaPali.org.",
-      " Explore Tipiṭaka Pāḷi Canon with DPD dictionary & search.",
-      " On TipitakaPali.org.",
-    ];
-    let padded = shortCand.endsWith(".") ? shortCand : `${shortCand}.`;
+  const shortCands = normalized
+    .filter((c) => c.length < minLen)
+    .sort((a, b) => b.length - a.length);
+  for (const shortCand of shortCands) {
+    let padded = /[.。।။!?]$/.test(shortCand) ? shortCand : `${shortCand}.`;
     for (const pad of paddings) {
       if (padded.length >= minLen && padded.length <= maxLen) return padded;
       if (padded.length + pad.length <= maxLen) {
@@ -578,18 +590,310 @@ function ensureDescriptionBounds(candidates, minLen = 110, maxLen = 160) {
       }
     }
     if (padded.length < minLen) {
-      padded = truncateDescription(
-        `${padded} Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon with DPD dictionary & fast search.`,
+      const extended = truncateDescription(
+        `${padded}${paddings[0]}`,
         maxLen,
+        minLen,
       );
+      if (extended.length >= minLen && extended.length <= maxLen) {
+        return extended;
+      }
     }
-    return padded;
   }
 
   return truncateDescription(
     normalized[normalized.length - 1] || DEFAULT_SEO_DESCRIPTION,
     maxLen,
+    minLen,
   );
+}
+
+const LOCALIZED_META_TEMPLATES = {
+  en: {
+    siteDesc: DEFAULT_SEO_DESCRIPTION,
+    bookLong: (b, ctx, n, _c) => `Read ${b} (${ctx}, ${n} ch.) in English alongside original Pāḷi, DPD dictionary, 387K+ bold definitions & search.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} ch.) in English with original Pāḷi, DPD dictionary, 387K+ bold definitions & Tipiṭaka search.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Ch. ${ch}/${tot} ${ct} (${b}) in English: “${ex}” — Tipiṭaka Pāḷi & DPD.`,
+    chapLong: (ch, tot, ct, b, ctx) => `Read Ch. ${ch}/${tot} (${ct}) of ${b} (${ctx}) in English alongside original Pāḷi, DPD dictionary & bold definitions.`,
+    chapShort: (ch, tot, ct, b, c) => `Ch. ${ch}/${tot}: ${ct} — ${b} (${c}) in English with original Pāḷi, DPD dictionary & 387K+ bold definitions.`,
+    paddings: [
+      " Includes DPD dictionary, 387K+ bold definitions & Tipiṭaka search.",
+      " Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon on TipitakaPali.org.",
+      " With DPD dictionary & search.",
+    ],
+  },
+  vi: {
+    siteDesc: "Đọc trọn bộ 217 quyển Tam Tạng Pāḷi (Chaṭṭha Saṅgāyana Tipiṭaka) bằng 17 chữ viết, 23 bản dịch, từ điển DPD, 387K+ định nghĩa & tìm kiếm.",
+    bookLong: (b, ctx, n, _c) => `Đọc ${b} (${ctx}, ${n} chương) bản dịch Tiếng Việt đối chiếu Pāḷi gốc, từ điển DPD & 387K+ định nghĩa chữ đậm.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} chương) — Tiếng Việt đối chiếu Pāḷi gốc, từ điển DPD & tìm kiếm toàn văn.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Chương ${ch}/${tot} ${ct} (${b}) Tiếng Việt: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `Đọc Chương ${ch}/${tot} (${ct}) — ${b} (${ctx}) bản dịch Tiếng Việt đối chiếu Pāḷi gốc & từ điển DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Chương ${ch}/${tot}: ${ct} — ${b} (${c}) Tiếng Việt, Pāḷi gốc & từ điển DPD.`,
+    paddings: [
+      " Đối chiếu Pāḷi gốc, từ điển DPD & 387K+ định nghĩa chữ đậm.",
+      " Tam Tạng Thánh Điển Pāḷi trên TipitakaPali.org.",
+      " Kèm từ điển DPD & tìm kiếm.",
+    ],
+  },
+  my: {
+    siteDesc: "ဆဋ္ဌသံဂါယနာတင် ပိဋကတ်သုံးပုံ ပါဠိတော် ၂၁၇ ကျမ်းကို အက္ခရာ ၁၇ မျိုး၊ ဘာသာပြန် ၂၃ မျိုး၊ DPD အဘိဓာန်၊ အနက်ဖွင့် ၃၈၇K+ ဖြင့် ဖတ်ရှုပါ။",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}၊ အခန်း ${n}) ကို မြန်မာဘာသာပြန်၊ မူရင်းပါဠိ၊ DPD အဘိဓာန်နှင့် ဖတ်ရှုပါ။`,
+    bookShort: (b, c, n) => `${b} (${c}၊ အခန်း ${n}) — မြန်မာဘာသာပြန်၊ ပါဠိတော်နှင့် DPD အဘိဓာန်။`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `အခန်း ${ch}/${tot} ${ct} (${b}) မြန်မာဘာသာပြန်: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `အခန်း ${ch}/${tot} (${ct}) — ${b} (${ctx}) မြန်မာဘာသာပြန်နှင့် မူရင်းပါဠိတော်၊ DPD အဘိဓာန်။`,
+    chapShort: (ch, tot, ct, b, c) => `အခန်း ${ch}/${tot}: ${ct} — ${b} (${c}) မြန်မာဘာသာပြန်နှင့် DPD အဘိဓာန်။`,
+    paddings: [
+      " မူရင်းပါဠိ၊ DPD အဘိဓာန်နှင့် စာလုံးအနက်ဖွင့် ၃၈၇K+ ပါဝင်သည်။",
+      " ဆဋ္ဌသံဂါယနာတင် တိပိဋက ပါဠိတော် TipitakaPali.org။",
+    ],
+  },
+  my_nissaya: {
+    siteDesc: "ဆဋ္ဌသံဂါယနာတင် ပိဋကတ်သုံးပုံ ပါဠိတော် ၂၁၇ ကျမ်းကို မြန်မာနိဿယ၊ အက္ခရာ ၁၇ မျိုး၊ DPD အဘိဓာန်၊ အနက်ဖွင့် ၃၈၇K+ ဖြင့် လေ့လာပါ။",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}၊ အခန်း ${n}) ကို မြန်မာနိဿယ အနက်၊ မူရင်းပါဠိ၊ DPD အဘိဓာန်နှင့် ဖတ်ရှုပါ။`,
+    bookShort: (b, c, n) => `${b} (${c}၊ အခန်း ${n}) — မြန်မာနိဿယ၊ ပါဠိတော်နှင့် DPD အဘိဓာန်။`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `အခန်း ${ch}/${tot} ${ct} (${b}) မြန်မာနိဿယ: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `အခန်း ${ch}/${tot} (${ct}) — ${b} (${ctx}) မြန်မာနိဿယနှင့် မူရင်းပါဠိတော်၊ DPD အဘိဓာန်။`,
+    chapShort: (ch, tot, ct, b, c) => `အခန်း ${ch}/${tot}: ${ct} — ${b} (${c}) မြန်မာနိဿယနှင့် DPD အဘိဓာန်။`,
+    paddings: [
+      " မူရင်းပါဠိ၊ DPD အဘိဓာန်နှင့် စာလုံးအနက်ဖွင့် ၃၈၇K+ ပါဝင်သည်။",
+      " ဆဋ္ဌသံဂါယနာတင် တိပိဋက ပါဠိတော် TipitakaPali.org။",
+    ],
+  },
+  si: {
+    siteDesc: "ඡට්ඨ සංගායනා ත්‍රිපිටක පාළි ග්‍රන්ථ 217 අක්ෂර 17 කින්, පරිවර්තන 23 කින්, DPD ශබ්දකෝෂය සහ අර්ථ දැක්වීම් 387K+ සමඟ කියවන්න.",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, පරිච්ඡේද ${n}) සිංහල පරිවර්තනය, මුල් පාළි පෙළ සහ DPD ශබ්දකෝෂය සමඟ කියවන්න.`,
+    bookShort: (b, c, n) => `${b} (${c}, පරිච්ඡේද ${n}) — සිංහල පරිවර්තනය, මුල් පාළි සහ DPD ශබ්දකෝෂය.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `පරි. ${ch}/${tot} ${ct} (${b}) සිංහල: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx}) හි ${ch}/${tot} පරිච්ඡේදය (${ct}) සිංහල පරිවර්තනය සහ මුල් පාළි සමඟ කියවන්න.`,
+    chapShort: (ch, tot, ct, b, c) => `පරි. ${ch}/${tot}: ${ct} — ${b} (${c}) සිංහල පරිවර්තනය සහ DPD ශබ්දකෝෂය.`,
+    paddings: [
+      " මුල් පාළි, DPD ශබ්දකෝෂය සහ 387K+ අර්ථ දැක්වීම් ඇතුළත් වේ.",
+      " TipitakaPali.org ඡට්ඨ සංගායනා ත්‍රිපිටකය.",
+    ],
+  },
+  zh: {
+    siteDesc: "免费在线阅读第六次结集巴利三藏217部经典，支持17种文字转写、23种现代译本、DPD巴利词典、387,000+条词义注释与全文检索。",
+    bookLong: (b, ctx, n, _c) => `阅读《${b}》（${ctx}，共${n}章）现代中文译本，附巴利语原文、DPD词典与387K+词义注释。`,
+    bookShort: (b, c, n) => `《${b}》（${c}，${n}章）中文译本，巴利语原文对照与DPD数字词典。`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `第${ch}/${tot}章 ${ct}（${b}）中文译本：“${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `阅读《${b}》（${ctx}）第${ch}/${tot}章（${ct}）中文译本，对照巴利原文与DPD词典。`,
+    chapShort: (ch, tot, ct, b, c) => `第${ch}/${tot}章：${ct} — ${b}（${c}）中文译本与DPD巴利词典。`,
+    paddings: [
+      " 附巴利语原文对照、DPD数字词典、387,000+条词义注释与全文检索功能。",
+      " 第六次结集巴利三藏 TipitakaPali.org 免费在线阅读。",
+    ],
+  },
+  th: {
+    siteDesc: "อ่านพระไตรปิฎกบาลี 217 คัมภีร์ ฉบับฉัฏฐสังคายนา ครบ 17 อักษร 23 ภาษาแปล พจนานุกรม DPD และคำอธิบายศัพท์ 387,000+ คำ.",
+    bookLong: (b, ctx, n, _c) => `อ่าน ${b} (${ctx}, ${n} บท) ฉบับแปลภาษาไทย เทียบเคียงบาลี พจนานุกรม DPD และคำอธิบายศัพท์ 387K+.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} บท) ภาษาไทย เทียบเคียงบาลี พร้อมพจนานุกรม DPD.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `บทที่ ${ch}/${tot} ${ct} (${b}) ภาษาไทย: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `อ่านบทที่ ${ch}/${tot} (${ct}) ของ ${b} (${ctx}) ภาษาไทย เทียบเคียงบาลีและพจนานุกรม DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `บทที่ ${ch}/${tot}: ${ct} — ${b} (${c}) ภาษาไทยและพจนานุกรม DPD.`,
+    paddings: [
+      " พร้อมข้อความบาลีเดิม พจนานุกรม DPD และคำอธิบายศัพท์ 387,000+ คำ.",
+      " พระไตรปิฎกฉัฏฐสังคายนา TipitakaPali.org.",
+    ],
+  },
+  km: {
+    siteDesc: "អានព្រះត្រៃបិដកបាលី ២១៧ គម្ពីរ ជាអក្សរ ១៧ ប្រភេទ ការបកប្រែ ២៣ ភាសា វចនានុក្រម DPD និងការពន្យល់ពាក្យ ៣៨៧K+។",
+    bookLong: (b, ctx, n, _c) => `អាន ${b} (${ctx}, ${n} ជំពូក) ជាភាសាខ្មែរ ជាមួយបាលីដើម និងវចនានុក្រម DPD។`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} ជំពូក) ជាភាសាខ្មែរ បាលីដើម និងវចនានុក្រម DPD។`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `ជំពូក ${ch}/${tot} ${ct} (${b}) ភាសាខ្មែរ៖ “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `អានជំពូក ${ch}/${tot} (${ct}) នៃ ${b} (${ctx}) ជាភាសាខ្មែរ ជាមួយបាលីដើម និងវចនានុក្រម DPD។`,
+    chapShort: (ch, tot, ct, b, c) => `ជំពូក ${ch}/${tot}៖ ${ct} — ${b} (${c}) ជាភាសាខ្មែរ និង DPD។`,
+    paddings: [
+      " រួមមានបាលីដើម វចនានុក្រម DPD និងការពន្យល់ពាក្យ ៣៨៧,០០០+។",
+      " ព្រះត្រៃបិដកបាលី TipitakaPali.org។",
+    ],
+  },
+  lo: {
+    siteDesc: "ອ່ານພະໄຕປິດົກພາສາບາລີ 217 ຄຳພີ ໃນ 17 ຕົວອັກສອນ, ແປ 23 ພາສា, ວັດຈະນານຸກົມ DPD ແລະ ຄຳອະທິບາຍສັບ 387K+.",
+    bookLong: (b, ctx, n, _c) => `ອ່ານ ${b} (${ctx}, ${n} ບົດ) ພາສາລາວ ພ້ອມບາລີເດີມ ແລະ ວັດຈະນານຸກົມ DPD.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} ບົດ) ພາສາລາວ ບາລີເດີມ ແລະ ວັດຈະນານຸກົມ DPD.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `ບົດທີ ${ch}/${tot} ${ct} (${b}) ພາສາລາວ: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `ອ່ານບົດທີ ${ch}/${tot} (${ct}) ຂອງ ${b} (${ctx}) ພາສາລາວ ພ້ອມບາລີເດີມ ແລະ ວັດຈະນານຸກົມ DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `ບົດທີ ${ch}/${tot}: ${ct} — ${b} (${c}) ພາສາລາວ ແລະ ວັດຈະນານຸກົມ DPD.`,
+    paddings: [
+      " ພ້ອມຂໍ້ຄວາມບາລີເດີມ ວັດຈະນານຸກົມ DPD ແລະ ຄຳອະທິບາຍສັບ 387K+.",
+      " ພະໄຕປິດົກບາລີ TipitakaPali.org.",
+    ],
+  },
+  ta: {
+    siteDesc: "சட்ட சங்காயன பாலி திரிபிடகம் 217 நூல்களை 17 எழுத்துருக்கள், 23 மொழிபெயர்ப்புகள், DPD அகராதி மற்றும் 387K+ சொல் விளக்கங்களுடன் படிக்கவும்.",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, ${n} அத்தியாயங்கள்) தமிழ் மொழிபெயர்ப்பில் மூல பாலி & DPD அகராதியுடன் படிக்கவும்.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} அத்தியாயங்கள்) தமிழ் மொழிபெயர்ப்பு, மூல பாலி & DPD அகராதி.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `அத். ${ch}/${tot} ${ct} (${b}) தமிழ்: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx}) அத்தியாயம் ${ch}/${tot} (${ct}) தமிழ் மொழிபெயர்ப்பில் மூல பாலி & DPD அகராதியுடன் படிக்கவும்.`,
+    chapShort: (ch, tot, ct, b, c) => `அத். ${ch}/${tot}: ${ct} — ${b} (${c}) தமிழ் மொழிபெயர்ப்பு & DPD அகராதி.`,
+    paddings: [
+      " மூல பாலி, DPD அகராதி மற்றும் 387K+ சொல் விளக்கங்கள் அடங்கும்.",
+      " TipitakaPali.org பாலி திரிபிடகம்.",
+    ],
+  },
+  hi: {
+    siteDesc: "छट्ठ संगायन पालि तिपिटक के 217 ग्रंथ 17 लिपियों, 23 अनुवादों, DPD शब्दकोश, 387K+ शब्द-व्याख्याओं व त्वरित खोज के साथ पढ़ें।",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, ${n} अध्याय) हिन्दी अनुवाद में मूल पालि, DPD शब्दकोश व 387K+ व्याख्याओं के साथ पढ़ें।`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} अध्याय) हिन्दी अनुवाद, मूल पालि एवं DPD शब्दकोश।`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `अध्याय ${ch}/${tot} ${ct} (${b}) हिन्दी: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx}) का अध्याय ${ch}/${tot} (${ct}) हिन्दी अनुवाद में मूल पालि व DPD शब्दकोश के साथ पढ़ें।`,
+    chapShort: (ch, tot, ct, b, c) => `अध्याय ${ch}/${tot}: ${ct} — ${b} (${c}) हिन्दी अनुवाद व DPD शब्दकोश।`,
+    paddings: [
+      " मूल पालि, DPD शब्दकोश व 387K+ शब्द-व्याख्याएँ शामिल हैं।",
+      " TipitakaPali.org छट्ठ संगायन तिपिटक।",
+    ],
+  },
+  id: {
+    siteDesc: "Baca 217 kitab Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi dalam 17 aksara, 23 terjemahan, kamus DPD, 387K+ definisi & pencarian cepat.",
+    bookLong: (b, ctx, n, _c) => `Baca ${b} (${ctx}, ${n} bab) dalam Bahasa Indonesia beserta teks Pāḷi asli, kamus DPD & 387K+ definisi.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} bab) terjemahan Bahasa Indonesia, teks Pāḷi asli & kamus DPD.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Bab ${ch}/${tot} ${ct} (${b}) Indonesia: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `Baca Bab ${ch}/${tot} (${ct}) dari ${b} (${ctx}) dalam Bahasa Indonesia beserta Pāḷi asli & kamus DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Bab ${ch}/${tot}: ${ct} — ${b} (${c}) Bahasa Indonesia & kamus DPD.`,
+    paddings: [
+      " Dilengkapi teks Pāḷi asli, kamus DPD & 387K+ definisi.",
+      " Kanon Tipiṭaka Pāḷi di TipitakaPali.org.",
+    ],
+  },
+  es: {
+    siteDesc: "Lee los 217 libros del Canon Pāḷi Chaṭṭha Saṅgāyana Tipiṭaka en 17 escrituras, 23 traducciones, diccionario DPD y 387K+ definiciones.",
+    bookLong: (b, ctx, n, _c) => `Lee ${b} (${ctx}, ${n} cap.) en español junto al texto pāḷi original, diccionario DPD y 387K+ definiciones.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} cap.) en español con texto pāḷi original, diccionario DPD y búsqueda.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Cap. ${ch}/${tot} ${ct} (${b}) en español: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `Lee el Cap. ${ch}/${tot} (${ct}) de ${b} (${ctx}) en español junto al pāḷi original y diccionario DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Cap. ${ch}/${tot}: ${ct} — ${b} (${c}) en español con pāḷi original y DPD.`,
+    paddings: [
+      " Incluye texto pāḷi original, diccionario DPD y 387K+ definiciones.",
+      " Canon Pāḷi Tipiṭaka en TipitakaPali.org.",
+    ],
+  },
+  fr: {
+    siteDesc: "Lisez les 217 livres du Canon Pāḷi Chaṭṭha Saṅgāyana Tipiṭaka en 17 écritures, 23 traductions, dictionnaire DPD et 387K+ définitions.",
+    bookLong: (b, ctx, n, _c) => `Lisez ${b} (${ctx}, ${n} ch.) en français avec le texte pāḷi original, le dictionnaire DPD et 387K+ définitions.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} ch.) en français avec le texte pāḷi original et le dictionnaire DPD.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Ch. ${ch}/${tot} ${ct} (${b}) en français : « ${ex} »`,
+    chapLong: (ch, tot, ct, b, ctx) => `Lisez le Ch. ${ch}/${tot} (${ct}) de ${b} (${ctx}) en français avec le pāḷi original et le dictionnaire DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Ch. ${ch}/${tot} : ${ct} — ${b} (${c}) en français avec pāḷi original et DPD.`,
+    paddings: [
+      " Inclut texte pāḷi original, dictionnaire DPD et 387K+ définitions.",
+      " Canon Pāḷi Tipiṭaka sur TipitakaPali.org.",
+    ],
+  },
+  de: {
+    siteDesc: "Lesen Sie alle 217 Bücher des Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi-Kanons in 17 Schriften, 23 Übersetzungen, DPD-Wörterbuch & 387K+ Glossen.",
+    bookLong: (b, ctx, n, _c) => `Lesen Sie ${b} (${ctx}, ${n} Kap.) auf Deutsch mit Pāḷi-Originaltext, DPD-Wörterbuch & 387K+ Definitionen.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} Kap.) auf Deutsch mit Pāḷi-Originaltext, DPD-Wörterbuch & Suche.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Kap. ${ch}/${tot} ${ct} (${b}) auf Deutsch: „${ex}“`,
+    chapLong: (ch, tot, ct, b, ctx) => `Lesen Sie Kap. ${ch}/${tot} (${ct}) aus ${b} (${ctx}) auf Deutsch mit Pāḷi-Original & DPD-Wörterbuch.`,
+    chapShort: (ch, tot, ct, b, c) => `Kap. ${ch}/${tot}: ${ct} — ${b} (${c}) auf Deutsch mit Pāḷi & DPD-Wörterbuch.`,
+    paddings: [
+      " Mit Pāḷi-Originaltext, DPD-Wörterbuch & 387K+ Definitionen.",
+      " Chaṭṭha Saṅgāyana Tipiṭaka auf TipitakaPali.org.",
+    ],
+  },
+  ja: {
+    siteDesc: "第六結集パーリ三蔵全217巻を17種の文字、23言語の現代語訳、DPDパーリ語辞典、387,000+語義解説、高速全文検索で無料閲覧。",
+    bookLong: (b, ctx, n, _c) => `『${b}』（${ctx}、全${n}章）の日本語訳をパーリ語原文・DPD辞典・387K+語義解説とともに読む。`,
+    bookShort: (b, c, n) => `『${b}』（${c}、${n}章）日本語訳・パーリ語原文対照・DPDパーリ語辞典。`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `第${ch}/${tot}章 ${ct}（${b}）日本語訳：「${ex}」`,
+    chapLong: (ch, tot, ct, b, ctx) => `『${b}』（${ctx}）第${ch}/${tot}章「${ct}」の日本語訳。パーリ語原文とDPD辞典に対応。`,
+    chapShort: (ch, tot, ct, b, c) => `第${ch}/${tot}章：${ct} — ${b}（${c}）日本語訳・パーリ語原文・DPD辞典。`,
+    paddings: [
+      " パーリ語原文対照・DPD辞典・387,000+語義解説・全文検索に対応。",
+      " 第六結集パーリ三蔵 TipitakaPali.org。",
+    ],
+  },
+  pt: {
+    siteDesc: "Leia os 217 livros do Cânone Pāḷi Chaṭṭha Saṅgāyana Tipiṭaka em 17 escritas, 23 traduções, dicionário DPD e 387K+ definições.",
+    bookLong: (b, ctx, n, _c) => `Leia ${b} (${ctx}, ${n} cap.) em português com texto pāḷi original, dicionário DPD e 387K+ definições.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} cap.) em português com texto pāḷi original, dicionário DPD e busca.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Cap. ${ch}/${tot} ${ct} (${b}) em português: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `Leia o Cap. ${ch}/${tot} (${ct}) de ${b} (${ctx}) em português com o pāḷi original e dicionário DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Cap. ${ch}/${tot}: ${ct} — ${b} (${c}) em português com pāḷi original e DPD.`,
+    paddings: [
+      " Inclui texto pāḷi original, dicionário DPD e 387K+ definições.",
+      " Cânone Pāḷi Tipiṭaka em TipitakaPali.org.",
+    ],
+  },
+  ru: {
+    siteDesc: "Читайте 217 книг Палийского канона Типитака в 17 письменностях, с 23 переводами, словарём DPD, 387K+ определениями и поиском.",
+    bookLong: (b, ctx, n, _c) => `Читайте ${b} (${ctx}, ${n} гл.) на русском языке с оригиналом на пали, словарём DPD и 387K+ определениями.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} гл.) на русском языке с оригиналом на пали и словарём DPD.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Гл. ${ch}/${tot} ${ct} (${b}) на русском: «${ex}»`,
+    chapLong: (ch, tot, ct, b, ctx) => `Читайте гл. ${ch}/${tot} (${ct}) из ${b} (${ctx}) на русском языке с оригиналом на пали и словарём DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Гл. ${ch}/${tot}: ${ct} — ${b} (${c}) на русском с оригиналом на пали и DPD.`,
+    paddings: [
+      " Включает оригинал на пали, словарь DPD и 387K+ определений.",
+      " Палийский канон Типитака на TipitakaPali.org.",
+    ],
+  },
+  ko: {
+    siteDesc: "제6차 결집 빠알리 삼장 217권을 17종 문자, 23개 현대어 번역, DPD 사전, 387,000+ 굵은 글씨 주석과 함께 무료 열람하세요.",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, ${n}장) 한국어 번역을 빠알리어 원문, DPD 사전, 387K+ 주석과 함께 읽으세요.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n}장) 한국어 번역, 빠알리어 원문 대역 및 DPD 사전.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `${ch}/${tot}장 ${ct} (${b}) 한국어: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx}) ${ch}/${tot}장 (${ct}) 한국어 번역 — 빠알리어 원문 및 DPD 사전과 함께 읽기.`,
+    chapShort: (ch, tot, ct, b, c) => `${ch}/${tot}장: ${ct} — ${b} (${c}) 한국어 번역 및 DPD 사전.`,
+    paddings: [
+      " 빠알리어 원문 대역, DPD 사전 및 387,000+ 굵은 글씨 주석 포함.",
+      " 제6차 결집 빠알리 삼장 TipitakaPali.org.",
+    ],
+  },
+  ne: {
+    siteDesc: "छट्ठ संगायन पालि तिपिटकका २१७ ग्रन्थ १७ लिपि, २३ अनुवाद, DPD शब्दकोश, ३८७K+ परिभाषा र खोजसहित निःशुल्क पढ्नुहोस्।",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, ${n} अध्याय) नेपाली अनुवादमा मूल पालि, DPD शब्दकोश र ३८७K+ परिभाषासहित पढ्नुहोस्।`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} अध्याय) नेपाली अनुवाद, मूल पालि र DPD शब्दकोश।`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `अध्याय ${ch}/${tot} ${ct} (${b}) नेपाली: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx}) को अध्याय ${ch}/${tot} (${ct}) नेपाली अनुवादमा मूल पालि र DPD शब्दकोशसहित पढ्नुहोस्।`,
+    chapShort: (ch, tot, ct, b, c) => `अध्याय ${ch}/${tot}: ${ct} — ${b} (${c}) नेपाली अनुवाद र DPD शब्दकोश।`,
+    paddings: [
+      " मूल पालि, DPD शब्दकोश र ३८७K+ परिभाषाहरू समावेश छन्।",
+      " TipitakaPali.org छट्ठ संगायन तिपिटक।",
+    ],
+  },
+  be: {
+    siteDesc: "ছট্ঠ সঙ্গায়ন পালি ত্রিপিটকের ২১৭টি গ্রন্থ ১৭টি লিপি, ২৩টি অনুবাদ, DPD অভিধান ও ৩৮৭K+ ব্যাখ্যাসহ বিনামূল্যে পড়ুন।",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, ${n} অধ্যায়) বাংলা অনুবাদে মূল পালি, DPD অভিধান ও ৩৮৭K+ ব্যাখ্যাসহ পড়ুন।`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} অধ্যায়) বাংলা অনুবাদ, মূল পালি ও DPD অভিধান।`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `অধ্যায় ${ch}/${tot} ${ct} (${b}) বাংলা: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx})-এর অধ্যায় ${ch}/${tot} (${ct}) বাংলা অনুবাদে মূল পালি ও DPD অভিধানসহ পড়ুন।`,
+    chapShort: (ch, tot, ct, b, c) => `অধ্যায় ${ch}/${tot}: ${ct} — ${b} (${c}) বাংলা অনুবাদ ও DPD অভিধান।`,
+    paddings: [
+      " মূল পালি, DPD অভিধান ও ৩৮৭K+ ব্যাখ্যাসহ সম্পূর্ণ।",
+      " TipitakaPali.org ছট্ঠ সঙ্গায়ন পালি ত্রিপিটক।",
+    ],
+  },
+  cs: {
+    siteDesc: "Čtěte 217 knih pálijského kánonu Chaṭṭha Saṅgāyana Tipiṭaka v 17 písmech, s 23 překlady, slovníkem DPD a 387K+ definicemi.",
+    bookLong: (b, ctx, n, _c) => `Čtěte ${b} (${ctx}, ${n} kap.) v češtině spolu s originálním textem v pálí, slovníkem DPD a 387K+ definicemi.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} kap.) v češtině s originálním textem v pálí a slovníkem DPD.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `Kap. ${ch}/${tot} ${ct} (${b}) česky: „${ex}“`,
+    chapLong: (ch, tot, ct, b, ctx) => `Čtěte kap. ${ch}/${tot} (${ct}) z ${b} (${ctx}) v češtině spolu s originálem v pálí a slovníkem DPD.`,
+    chapShort: (ch, tot, ct, b, c) => `Kap. ${ch}/${tot}: ${ct} — ${b} (${c}) česky s originálem v pálí a DPD.`,
+    paddings: [
+      " Včetně originálního textu v pálí, slovníku DPD a 387K+ definic.",
+      " Pálijský kánon Tipiṭaka na TipitakaPali.org.",
+    ],
+  },
+  mr: {
+    siteDesc: "छट्ठ संगायन पालि तिपिटकाचे २१७ ग्रंथ १७ लिपी, २३ अनुवाद, DPD शब्दकोश, ३८७K+ परिभाषा व शोधासह मोफत वाचा.",
+    bookLong: (b, ctx, n, _c) => `${b} (${ctx}, ${n} अध्याय) मराठी भाषांतरात मूळ पालि, DPD शब्दकोश व ३८७K+ परिभाषांसह वाचा.`,
+    bookShort: (b, c, n) => `${b} (${c}, ${n} अध्याय) मराठी भाषांतर, मूळ पालि व DPD शब्दकोश.`,
+    chapExcerpt: (ch, tot, ct, b, ex) => `अध्याय ${ch}/${tot} ${ct} (${b}) मराठी: “${ex}”`,
+    chapLong: (ch, tot, ct, b, ctx) => `${b} (${ctx}) मधील अध्याय ${ch}/${tot} (${ct}) मराठी भाषांतरात मूळ पालि व DPD शब्दकोशासह वाचा.`,
+    chapShort: (ch, tot, ct, b, c) => `अध्याय ${ch}/${tot}: ${ct} — ${b} (${c}) मराठी भाषांतर व DPD शब्दकोश.`,
+    paddings: [
+      " मूळ पालि, DPD शब्दकोश व ३८७K+ परिभाषांसह.",
+      " TipitakaPali.org छट्ठ संगायन पालि तिपिटक.",
+    ],
+  },
+};
+
+export function getLocalizedSiteDescription(langCode = null) {
+  if (langCode && LOCALIZED_META_TEMPLATES[langCode]?.siteDesc) {
+    return LOCALIZED_META_TEMPLATES[langCode].siteDesc;
+  }
+  return DEFAULT_SEO_DESCRIPTION;
 }
 
 function cleanChapterTitle(rawTitle, chapterNum) {
@@ -804,52 +1108,79 @@ export function buildBookSeoMetadata(
     const chTag =
       chapCount > 0 ? `Ch. ${chapterNum}/${chapCount}` : `Ch. ${chapterNum}`;
     if (langMeta) {
-      const langShort =
-        langMeta.code === "en"
-          ? "English"
-          : `${langMeta.native} (${langMeta.name})`;
+      const tmpl =
+        LOCALIZED_META_TEMPLATES[langMeta.code] || LOCALIZED_META_TEMPLATES.en;
+      const tot = chapCount > 0 ? chapCount : chapterNum;
       const candidates = [];
       if (excerpt) {
         candidates.push(
-          `${chTag} ${trimPiece(romanChapterTitle, 24)} (${trimPiece(ownTitle, 18)}) in ${langShort}: “${trimPiece(excerpt, 48)}”`,
+          tmpl.chapExcerpt(
+            chapterNum,
+            tot,
+            trimPiece(romanChapterTitle, 26),
+            trimPiece(ownTitle, 20),
+            trimPiece(excerpt, 72),
+          ),
         );
       }
       candidates.push(
-        `Read ${chTag} (${romanChapterTitle}) of ${ownTitle} (${romanContextParen}) in ${langShort} alongside original Pāḷi & DPD dictionary.`,
-        `Read ${chTag} (${trimPiece(romanChapterTitle, 30)}) of ${trimPiece(ownTitle, 28)} (${romanContextParen}) in ${langShort} with Pāḷi & DPD.`,
-        `${chTag}: ${trimPiece(romanChapterTitle, 24)} — ${trimPiece(ownTitle, 24)} (${bookCode}) in ${langMeta.name} (${langMeta.native}) with Pāḷi & DPD dictionary.`,
-        `${chTag} (${bookCode}) ${trimPiece(romanChapterTitle, 22)} in ${langMeta.name} (${langMeta.native}) alongside Pāḷi Canon & DPD dictionary.`,
+        tmpl.chapLong(
+          chapterNum,
+          tot,
+          romanChapterTitle,
+          ownTitle,
+          romanContextParen,
+        ),
+        tmpl.chapLong(
+          chapterNum,
+          tot,
+          trimPiece(romanChapterTitle, 28),
+          trimPiece(ownTitle, 24),
+          romanContextParen,
+        ),
+        tmpl.chapShort(
+          chapterNum,
+          tot,
+          trimPiece(romanChapterTitle, 24),
+          trimPiece(ownTitle, 22),
+          bookCode,
+        ),
       );
-      description = ensureDescriptionBounds(candidates);
+      description = ensureDescriptionBounds(
+        candidates,
+        135,
+        160,
+        tmpl.paddings,
+      );
     } else if (scriptMeta) {
       const scLabel = `${scriptMeta.shortName} Pāḷi`;
       const candidates = [];
       if (excerpt) {
         candidates.push(
-          `${chTag} ${trimPiece(displayChapterTitle, 22)} (${trimPiece(displayTitle, 18)}) in ${scLabel}: “${trimPiece(excerpt, 44)}”`,
+          `${chTag} ${trimPiece(displayChapterTitle, 24)} (${trimPiece(displayTitle, 20)}) in ${scLabel}: “${trimPiece(excerpt, 64)}”`,
         );
       }
       candidates.push(
-        `Read ${chTag} (${displayChapterTitle}) of ${displayTitle} (${contextParen}) in ${scLabel} (${scriptMeta.native}) with translations & DPD.`,
-        `Read ${chTag} (${trimPiece(displayChapterTitle, 28)}) of ${trimPiece(displayTitle, 26)} (${bookCode}) in ${scLabel} script with 23 translations & DPD.`,
-        `${chTag} (${bookCode}) ${trimPiece(displayChapterTitle, 22)} — ${trimPiece(displayTitle, 22)} in ${scLabel} script with 23 translations & DPD dictionary.`,
-        `${chTag} (${bookCode}) in ${scriptMeta.shortName} Pāḷi script: ${trimPiece(romanChapterTitle, 26)} — ${trimPiece(ownTitle, 24)} with translations & DPD.`,
+        `Read ${chTag} (${displayChapterTitle}) of ${displayTitle} (${contextParen}) in ${scLabel} script (${scriptMeta.native}) with 23 translations & DPD dictionary.`,
+        `Read ${chTag} (${trimPiece(displayChapterTitle, 28)}) of ${trimPiece(displayTitle, 26)} (${bookCode}) in ${scLabel} script with 23 modern translations & DPD.`,
+        `${chTag} (${bookCode}) ${trimPiece(displayChapterTitle, 24)} — ${trimPiece(displayTitle, 24)} in ${scLabel} script with 23 translations & DPD dictionary.`,
+        `${chTag} (${bookCode}) in ${scriptMeta.shortName} Pāḷi script: ${trimPiece(romanChapterTitle, 26)} — ${trimPiece(ownTitle, 24)} with 23 translations & DPD.`,
       );
-      description = ensureDescriptionBounds(candidates);
+      description = ensureDescriptionBounds(candidates, 135, 160);
     } else {
       const candidates = [];
       if (excerpt) {
         candidates.push(
-          `${chTag} ${trimPiece(romanChapterTitle, 26)} (${trimPiece(ownTitle, 20)}) in Pāḷi: “${trimPiece(excerpt, 50)}”`,
+          `${chTag} ${trimPiece(romanChapterTitle, 26)} (${trimPiece(ownTitle, 20)}) in Pāḷi: “${trimPiece(excerpt, 68)}”`,
         );
       }
       candidates.push(
         `Read ${chTag} (${romanChapterTitle}) of ${ownTitle} (${romanContextParen}, ${layerLabel}) in original Pāḷi with 23 translations & DPD dictionary.`,
-        `Read ${chTag} (${trimPiece(romanChapterTitle, 32)}) of ${trimPiece(ownTitle, 28)} (${romanContextParen}) in Pāḷi with 23 translations & DPD.`,
+        `Read ${chTag} (${trimPiece(romanChapterTitle, 32)}) of ${trimPiece(ownTitle, 28)} (${romanContextParen}) in Pāḷi with 23 translations, DPD & bold definitions.`,
         `${chTag}: ${trimPiece(romanChapterTitle, 28)} — ${trimPiece(ownTitle, 26)} (${bookCode}) in original Pāḷi with 23 translations & DPD dictionary.`,
         `${chTag} (${bookCode}) ${trimPiece(romanChapterTitle, 26)} of ${trimPiece(ownTitle, 24)} in Pāḷi (17 scripts) with 23 translations & DPD.`,
       );
-      description = ensureDescriptionBounds(candidates);
+      description = ensureDescriptionBounds(candidates, 135, 160);
     }
   } else {
     // Book-level description (Roman, Script, or Translation)
@@ -887,35 +1218,33 @@ export function buildBookSeoMetadata(
         : layerLabel;
 
     if (langMeta) {
-      const langShort =
-        langMeta.code === "en"
-          ? "English"
-          : `${langMeta.native} (${langMeta.name})`;
-      const candidates = [];
-      if (chapCount > 1 && sampleChapters.length >= 1) {
-        candidates.push(
-          `Read ${cleanBookLabel} (${romanContextPart}; ${chapCount} ${chapWord} incl. ${sampleChapters[0]}) in ${langShort} with Pāḷi & DPD.`,
-        );
-      }
-      candidates.push(
-        `Read ${cleanBookLabel} (${romanContextPart}, ${chapCount} ${chapWord}) in ${langShort} alongside original Pāḷi, DPD dictionary & bold definitions.`,
+      const tmpl =
+        LOCALIZED_META_TEMPLATES[langMeta.code] || LOCALIZED_META_TEMPLATES.en;
+      const candidates = [
+        tmpl.bookLong(cleanBookLabel, romanContextPart, chapCount, bookCode),
+        tmpl.bookLong(
+          trimPiece(cleanBookLabel, 34),
+          romanContextPart,
+          chapCount,
+          bookCode,
+        ),
+        tmpl.bookShort(trimPiece(ownTitle, 28), bookCode, chapCount),
+      ];
+      description = ensureDescriptionBounds(
+        candidates,
+        135,
+        160,
+        tmpl.paddings,
       );
-      candidates.push(
-        `Read ${trimPiece(cleanBookLabel, 34)} (${romanContextPart}, ${bookCode}) in ${langShort} alongside original Pāḷi & DPD dictionary.`,
-      );
-      candidates.push(
-        `${trimPiece(ownTitle, 28)} (${bookCode}, ${chapCount} ${chapWord}) in ${langMeta.name} (${langMeta.native}) with original Pāḷi & DPD dictionary.`,
-      );
-      description = ensureDescriptionBounds(candidates);
     } else if (scriptMeta) {
       const scLabel = `${scriptMeta.shortName} Pāḷi`;
       const candidates = [
-        `Read ${displayTitle} (${contextPart}, ${chapCount} ${chapWord}) in ${scLabel} script (${scriptMeta.native}) with 23 translations & DPD.`,
+        `Read ${displayTitle} (${contextPart}, ${chapCount} ${chapWord}) in ${scLabel} script (${scriptMeta.native}) with 23 modern translations, DPD & bold definitions.`,
         `Read ${trimPiece(displayTitle, 32)} (${bookCode}, ${chapCount} ${chapWord}) in ${scLabel} script with 23 modern translations & DPD dictionary.`,
         `${trimPiece(displayTitle, 28)} (${bookCode}) — ${trimPiece(ownTitle, 24)} in ${scLabel} script with 23 translations & DPD dictionary.`,
         `${ownTitle} (${romanContextPart}, ${bookCode}) in ${scriptMeta.shortName} Pāḷi script with 23 translations & DPD dictionary.`,
       ];
-      description = ensureDescriptionBounds(candidates);
+      description = ensureDescriptionBounds(candidates, 135, 160);
     } else {
       const candidates = [];
       if (chapCount > 1 && sampleChapters.length >= 2) {

@@ -62,6 +62,55 @@ function normalizeRequestedLang(raw) {
  *    requests to clean SSR /translation/{lang}/{code} (or /translation/{lang}/{code}/{chapter}) URLs.
  * 2. AI Agent Content Negotiation (Accept: text/markdown per RFC / llmstxt.org).
  */
+const SCRIPT_PREFIX_TO_BCP47 = {
+  si: 'pi-Sinh',
+  hi: 'pi-Deva',
+  thai: 'pi-Thai',
+  laos: 'pi-Laoo',
+  my: 'pi-Mymr',
+  km: 'pi-Khmr',
+  beng: 'pi-Beng',
+  gurm: 'pi-Guru',
+  tham: 'pi-Lana',
+  guja: 'pi-Gujr',
+  telu: 'pi-Telu',
+  kann: 'pi-Knda',
+  mala: 'pi-Mlym',
+  brah: 'pi-Brah',
+  tibt: 'pi-Tibt',
+  cyrl: 'pi-Cyrl',
+};
+
+function resolveContentLanguage(pathname) {
+  if (!pathname || typeof pathname !== 'string') return null;
+  if (pathname.startsWith('/translation/')) {
+    const seg = pathname.slice('/translation/'.length).split('/')[0];
+    if (seg && VALID_TRANSLATION_LANGS.has(seg)) {
+      if (seg === 'be') return 'bn';
+      if (seg === 'my_nissaya') return 'my-MM';
+      return seg;
+    }
+  }
+  if (pathname.startsWith('/canon/')) {
+    const seg = pathname.slice('/canon/'.length).split('/')[0];
+    if (seg && VALID_TRANSLATION_LANGS.has(seg)) {
+      if (seg === 'be') return 'bn';
+      if (seg === 'my_nissaya') return 'my-MM';
+      return seg;
+    }
+  }
+  if (pathname.startsWith('/book/')) {
+    const seg = pathname.slice('/book/'.length).split('/')[0] || '';
+    const m = seg.match(SCRIPT_PREFIX_RE);
+    if (m) {
+      const pref = m[0].slice(0, -1).toLowerCase();
+      return SCRIPT_PREFIX_TO_BCP47[pref] || 'pi';
+    }
+    return 'pi';
+  }
+  return null;
+}
+
 export function proxy(request) {
   const accept = request.headers.get('accept') || '';
   const pathname = request.nextUrl.pathname;
@@ -221,6 +270,10 @@ export function proxy(request) {
   const nextResp = NextResponse.next();
   if (!pathname.startsWith('/api/') && !isStaticAsset) {
     nextResp.headers.set('Vary', 'Accept');
+    const contentLang = resolveContentLanguage(pathname);
+    if (contentLang) {
+      nextResp.headers.set('Content-Language', contentLang);
+    }
   }
   return nextResp;
 }

@@ -72,7 +72,7 @@ test('POPULAR_BOOKS, BOOK_SEARCH_NAMES, and all 23 LOCALIZED_CANON_HUBS match ca
       `Out-of-bounds hub title (${hub.title.length}) for ${lang.code}: ${hub.title}`
     );
     assert.ok(
-      hub.description.length >= 110 && hub.description.length <= 160,
+      hub.description.length >= 135 && hub.description.length <= 160,
       `Bad hub desc len (${hub.description.length}) for ${lang.code}: ${hub.description}`
     );
     assert.ok(!seenTitles.has(hub.title), `Duplicate hub title for ${lang.code}`);
