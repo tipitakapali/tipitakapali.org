@@ -692,16 +692,16 @@
         "assetName": "translation_id.db.zip",
         "title": "Indonesian Translation DB",
         "category": "translation",
-        "version": 2,
-        "dbSize": 55742464,
+        "version": 3,
+        "dbSize": 55762944,
         "requiredTables": [
           "chapter_trans_pack",
           "translation_meta"
         ],
-        "updated": "2026-11-21",
-        "size": 51512030,
-        "checksum": "b33899760380f90d591552274d2ce74c2c83a4f7dda4c4d97614edbaefe692cf",
-        "zipSha256": "af83a49109ca73350889776d49d8f79abcf985bd91b267d1ee4fa86c86b59c58",
+        "updated": "2026-12-11",
+        "size": 51534693,
+        "checksum": "4f1e4e71628a82ccb5bf098ca48c11443d139a4b955a6d2bc9111f4cc813c173",
+        "zipSha256": "75335015fe9ba73b7b42410a0b7701fcf077dfbba2e9ce6ebf59cf5ffeb71bab",
         "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_id.db.zip"
       },
       "ftsDb": {
@@ -710,17 +710,17 @@
         "assetName": "fts_translation_id.db.zip",
         "title": "Indonesian Search Index (FTS5)",
         "category": "fts",
-        "version": 1,
-        "dbSize": 396636160,
+        "version": 2,
+        "dbSize": 396763136,
         "requiredTables": [
           "paragraphs_fts",
           "translation_meta"
         ],
-        "updated": "2026-11-14",
-        "size": 125612209,
-        "checksum": "5f04a02058a82a0ee6175a62ec344409a1aec1f128b443a314adfe6436f01864",
-        "zipSha256": "16473422ba04689d4cfbd57e381ba6da5d7d77c6f19d7ddf0dce1cdb9abc8b84",
-        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db/fts_translation_id.db.zip"
+        "updated": "2026-12-11",
+        "size": 125669628,
+        "checksum": "4e4b88a33e897d9fce04a04fd5f3383502bbae3c00c69e6f56611f6b4925523a",
+        "zipSha256": "2fa600f2d5bc5ac1427b530d8c4a3305c4cdcb320ed72cc6de94e7dc17d2c25a",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_id.db.zip"
       }
     },
     "km": {
@@ -774,16 +774,16 @@
         "assetName": "translation_lo.db.zip",
         "title": "Lao Translation DB",
         "category": "translation",
-        "version": 2,
-        "dbSize": 11837440,
+        "version": 3,
+        "dbSize": 15048704,
         "requiredTables": [
           "chapter_trans_pack",
           "translation_meta"
         ],
-        "updated": "2026-11-21",
-        "size": 10600913,
-        "checksum": "311f5cb769b31b568199701186c4288053755c6b51157483429f85c756240dd5",
-        "zipSha256": "5bb799d3030378b8d9ad2d3d895ccb351c1ecfda0943b673b8adf7d7192f0119",
+        "updated": "2026-12-11",
+        "size": 13683339,
+        "checksum": "ab96d38cc8ff842301002a0633a4efd606e94e741f959966e766f78b2c3d561d",
+        "zipSha256": "3c3dc3869dcd33b1c843c8ace7743f47c1602c20d29ecc717de8b633755c5334",
         "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_lo.db.zip"
       },
       "ftsDb": {
@@ -792,17 +792,17 @@
         "assetName": "fts_translation_lo.db.zip",
         "title": "Lao Search Index (FTS5)",
         "category": "fts",
-        "version": 1,
-        "dbSize": 147935232,
+        "version": 2,
+        "dbSize": 182091776,
         "requiredTables": [
           "paragraphs_fts",
           "translation_meta"
         ],
-        "updated": "2026-11-14",
-        "size": 22235598,
-        "checksum": "2ce130d7ad8e4ccd6e73df24eb0892cb0681104fb8f1c3f466f53850884cb128",
-        "zipSha256": "29aa91a5e193b630d05aa15d50b16745957f5840f234f6db5c48212c0d1545db",
-        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db/fts_translation_lo.db.zip"
+        "updated": "2026-12-11",
+        "size": 28803857,
+        "checksum": "4191aadb0bea369e679185a889d728c06435ca7c1262cd2f6f1518d96c76ad31",
+        "zipSha256": "03f67ac36454bf555f0fb57d0f205bf46563b3e069a41bc9a891877fd0e7e79a",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_lo.db.zip"
       }
     },
     "hi": {
@@ -897,16 +897,16 @@
         "assetName": "translation_cs.db.zip",
         "title": "Czech Translation DB",
         "category": "translation",
-        "version": 2,
-        "dbSize": 58114048,
+        "version": 3,
+        "dbSize": 59162624,
         "requiredTables": [
           "chapter_trans_pack",
           "translation_meta"
         ],
-        "updated": "2026-11-21",
-        "size": 53879764,
-        "checksum": "0a9d5e4a26442067f1add088bc1525fd837cdb0147b0e0077eaa0a5dd4e189e9",
-        "zipSha256": "766bc4ba71b849b6528d0726ebc5d48ee4150add295fc63a0df7b80f1c38e1ed",
+        "updated": "2026-12-11",
+        "size": 54871673,
+        "checksum": "977d65326b38f4e0a6f94bcd805eb999ec22e9327d2e4cb3cda30d2846b88101",
+        "zipSha256": "0c574892fbdd7ada26499767b45079268e7392b01776fc685b0731e5c777d6a7",
         "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_cs.db.zip"
       },
       "ftsDb": {
@@ -915,17 +915,17 @@
         "assetName": "fts_translation_cs.db.zip",
         "title": "Czech Search Index (FTS5)",
         "category": "fts",
-        "version": 1,
-        "dbSize": 364376064,
+        "version": 2,
+        "dbSize": 370126848,
         "requiredTables": [
           "paragraphs_fts",
           "translation_meta"
         ],
-        "updated": "2026-11-14",
-        "size": 124204859,
-        "checksum": "dd1b7c59a60481cc8bf7283312152e7d5f75b986b13346ce261350410b67fd48",
-        "zipSha256": "21c9f746fadc62ded9b3779bc85098a127684ce32b63d616cd572ac82d83c04b",
-        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db/fts_translation_cs.db.zip"
+        "updated": "2026-12-11",
+        "size": 126403374,
+        "checksum": "77e3919e17e6c9ac45c26b2052214dd0a1e1ccbdc7aaf70cb92858c45353b849",
+        "zipSha256": "9bc24f831f3c4f3f6d234d75f531429798f81c6ac1ca1a80acc141a07b68c36e",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_cs.db.zip"
       }
     },
     "mr": {
@@ -938,16 +938,16 @@
         "assetName": "translation_mr.db.zip",
         "title": "Marathi Translation DB",
         "category": "translation",
-        "version": 2,
-        "dbSize": 63676416,
+        "version": 3,
+        "dbSize": 64733184,
         "requiredTables": [
           "chapter_trans_pack",
           "translation_meta"
         ],
-        "updated": "2026-11-21",
-        "size": 59339791,
-        "checksum": "fdd6ce6c3b509f308b34ebe2a593675eb9260abdd0cf322daa9507191c806001",
-        "zipSha256": "10c24c77e42df48a46c69d0463853358e77f8ae9b90427dc35752629c21e882e",
+        "updated": "2026-12-11",
+        "size": 60350121,
+        "checksum": "4032e521de2a825a78df159271926cc3bd1804966cd0855791eb8cddc2f568fd",
+        "zipSha256": "ad98855a4e8047071b5e90e32f02514acfb3f5a8bf20a07f1df0ab3a54e7d81c",
         "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_mr.db.zip"
       },
       "ftsDb": {
@@ -956,17 +956,17 @@
         "assetName": "fts_translation_mr.db.zip",
         "title": "Marathi Search Index (FTS5)",
         "category": "fts",
-        "version": 1,
-        "dbSize": 577785856,
+        "version": 2,
+        "dbSize": 587280384,
         "requiredTables": [
           "paragraphs_fts",
           "translation_meta"
         ],
-        "updated": "2026-11-14",
-        "size": 138463520,
-        "checksum": "4a91aa75342bfcab50805ec092a2501f26845dae1bb6f421fd115247d0751582",
-        "zipSha256": "b455531035463b49be4e3b74fd5a9eb18006d50e9c194dde8d32571f821ad743",
-        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db/fts_translation_mr.db.zip"
+        "updated": "2026-12-11",
+        "size": 140836534,
+        "checksum": "7e8048eefa29c596089d2fac36ce63332de5fd7cfda69eed31b6b9f0c7a52005",
+        "zipSha256": "89f9758bb774af1fdd3db6d72a2d5fd0b558a54f4ac485d6e255f638344d16bc",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_mr.db.zip"
       }
     },
     "ne": {
@@ -1090,6 +1090,170 @@
         "checksum": "d54df210ecb0e2117da2e0ea11193b86f017afcc12db213455344242f05c667c",
         "zipSha256": "9fc7cfe7514f62aa3820ba1df11a91c733788462c4fe626582b73d8737d684d3",
         "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db/fts_translation_ta.db.zip"
+      }
+    },
+    "ms": {
+      "code": "ms",
+      "name": "Malay",
+      "nativeName": "Bahasa Melayu",
+      "translationDb": {
+        "id": "translation_ms",
+        "filename": "translation_ms.db",
+        "assetName": "translation_ms.db.zip",
+        "title": "Malay Translation DB",
+        "category": "translation",
+        "version": 1,
+        "dbSize": 58605568,
+        "requiredTables": [
+          "chapter_trans_pack",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 54386069,
+        "checksum": "e0edb2c389db2d66dfc6fde2686f2083bbb1a7668090c4cfc324575b339fd7af",
+        "zipSha256": "8f81c5c03a4f3f8a2407bc6bd5a57d7d41ad3c72361f0d7e5dbdba7e31106672",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_ms.db.zip"
+      },
+      "ftsDb": {
+        "id": "fts_translation_ms",
+        "filename": "fts_translation_ms.db",
+        "assetName": "fts_translation_ms.db.zip",
+        "title": "Malay Search Index (FTS5)",
+        "category": "fts",
+        "version": 1,
+        "dbSize": 421298176,
+        "requiredTables": [
+          "paragraphs_fts",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 133780403,
+        "checksum": "326cd41e0ae4cf40810200b335b3c6014e83f4741effe81c35bb700b336e6b19",
+        "zipSha256": "988ecab6a5c486e3a85923936129da1f6628b8ca565fae34eec8642aa3b68971",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_ms.db.zip"
+      }
+    },
+    "kn": {
+      "code": "kn",
+      "name": "Kannada",
+      "nativeName": "ಕನ್ನಡ",
+      "translationDb": {
+        "id": "translation_kn",
+        "filename": "translation_kn.db",
+        "assetName": "translation_kn.db.zip",
+        "title": "Kannada Translation DB",
+        "category": "translation",
+        "version": 1,
+        "dbSize": 55255040,
+        "requiredTables": [
+          "chapter_trans_pack",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 51663037,
+        "checksum": "262a373d4c0fc97c757f3594f98d03ba8d44b079ce82e8bdb7349c5af606ac77",
+        "zipSha256": "7e4f3e6f9499b74f4ac3f53a80bd905d80cc21e8084709e25220c795dcfec468",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_kn.db.zip"
+      },
+      "ftsDb": {
+        "id": "fts_translation_kn",
+        "filename": "fts_translation_kn.db",
+        "assetName": "fts_translation_kn.db.zip",
+        "title": "Kannada Search Index (FTS5)",
+        "category": "fts",
+        "version": 1,
+        "dbSize": 531615744,
+        "requiredTables": [
+          "paragraphs_fts",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 122473521,
+        "checksum": "593ad064713a7c4c8df5cf04d7e5638e159d99b8becf333419cb2cee1a7aea66",
+        "zipSha256": "f27c991d677d14bf86042505f29d5e791e8a6a063880ca2241439de2fc604c63",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_kn.db.zip"
+      }
+    },
+    "gu": {
+      "code": "gu",
+      "name": "Gujarati",
+      "nativeName": "ગુજરાતી",
+      "translationDb": {
+        "id": "translation_gu",
+        "filename": "translation_gu.db",
+        "assetName": "translation_gu.db.zip",
+        "title": "Gujarati Translation DB",
+        "category": "translation",
+        "version": 1,
+        "dbSize": 41259008,
+        "requiredTables": [
+          "chapter_trans_pack",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 38294510,
+        "checksum": "5df5de3d5bc13f67f7d930bdec86565d72088adbde99f228590fe0da707eeb61",
+        "zipSha256": "799995f612e8862971dc37cc8c26fefbc875dcb0c628efca6cd70494d3905b1f",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_gu.db.zip"
+      },
+      "ftsDb": {
+        "id": "fts_translation_gu",
+        "filename": "fts_translation_gu.db",
+        "assetName": "fts_translation_gu.db.zip",
+        "title": "Gujarati Search Index (FTS5)",
+        "category": "fts",
+        "version": 1,
+        "dbSize": 387256320,
+        "requiredTables": [
+          "paragraphs_fts",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 91094921,
+        "checksum": "4094bfa26048537f5f25f45debef3507cec8fc6cc36c90e284e9f7fdcc05a8bb",
+        "zipSha256": "a08aa0a5d98c8ce6d77118bad3c7e4c62f4b53ab0ee2ee7ddb68ec6093dfe499",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_gu.db.zip"
+      }
+    },
+    "te": {
+      "code": "te",
+      "name": "Telugu",
+      "nativeName": "తెలుగు",
+      "translationDb": {
+        "id": "translation_te",
+        "filename": "translation_te.db",
+        "assetName": "translation_te.db.zip",
+        "title": "Telugu Translation DB",
+        "category": "translation",
+        "version": 1,
+        "dbSize": 65781760,
+        "requiredTables": [
+          "chapter_trans_pack",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 61456244,
+        "checksum": "4fe7de08abb5c9579574d21bb0b1435a9db1664ef762a2bf70cbf94d434e4f76",
+        "zipSha256": "6c93a9ed5be0563ec3e7d7046e3445610cdfa6ceb7c205a4a1bd3ba6bb5bf288",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_te.db.zip"
+      },
+      "ftsDb": {
+        "id": "fts_translation_te",
+        "filename": "fts_translation_te.db",
+        "assetName": "fts_translation_te.db.zip",
+        "title": "Telugu Search Index (FTS5)",
+        "category": "fts",
+        "version": 1,
+        "dbSize": 604012544,
+        "requiredTables": [
+          "paragraphs_fts",
+          "translation_meta"
+        ],
+        "updated": "2026-12-11",
+        "size": 143417792,
+        "checksum": "b0a9e14c1717e00a34e9b34a469151f20280027887f8983046f21914cb8c377d",
+        "zipSha256": "18e6317c615c558bd14b68ef8d4c4a43d09c56b6b677dc9bd347f37c57ad04fc",
+        "url": "https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/fts_translation_te.db.zip"
       }
     }
   }

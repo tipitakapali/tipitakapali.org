@@ -2363,7 +2363,7 @@ const String _languageMenuBridgeScript = r'''
       if (cs.children && cs.children.length > 0) continue;
       var cText = (cs.textContent || '').trim();
       if (/^\d+\s+(available|downloaded\b.*)$/i.test(cText)) {
-        var desiredCount = installedCodes.size + ' downloaded / 23';
+        var desiredCount = installedCodes.size + ' downloaded / 27';
         if (cText !== desiredCount) {
           cs.textContent = desiredCount;
         }
@@ -2907,6 +2907,14 @@ const String _languageMenuBridgeScript = r'''
     return false;
   }
 
+  function shouldForceRevealBars() {
+    var body = document.body;
+    if (!body) return true;
+    if (isSidebarVisible()) return true;
+    if (!hasActiveScrollableReaderSurface()) return true;
+    return false;
+  }
+
   function setBarsHidden(nextHidden, fromReactEvent) {
     injectAutoHideStyles();
     if (!document.body) return;
@@ -2947,12 +2955,11 @@ const String _languageMenuBridgeScript = r'''
   function syncAutoHideState() {
     injectAutoHideStyles();
     cachedScrollMetricsAt = 0;
-    var blocked = refreshBarsToggleBlocked(Date.now());
+    refreshBarsToggleBlocked(Date.now());
     if (!isBodyBarsHidden()) return;
-    var body = document.body;
     var activeTarget = resolveActiveScrollTarget();
     var shortContent = activeTarget ? computeTargetMaxScroll(activeTarget) <= 80 : false;
-    if (!body || blocked || shortContent) {
+    if (shouldForceRevealBars() || shortContent) {
       scrollAccum = 0;
       setBarsHidden(false);
     }
@@ -3102,7 +3109,7 @@ const String _languageMenuBridgeScript = r'''
       upPeakY = top;
       downPeakY = top;
       scrollAccum = 0;
-      if (isBodyBarsHidden() && (blocked || maxScroll <= 80)) {
+      if (isBodyBarsHidden() && (shouldForceRevealBars() || maxScroll <= 80)) {
         setBarsHidden(false);
       }
       return;

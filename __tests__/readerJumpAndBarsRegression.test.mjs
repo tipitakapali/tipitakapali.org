@@ -1550,3 +1550,97 @@ test("Review fixes: mobile bridge bounce lock, stale downPeakY reset, 260px coll
     "chapterIdx === 0 must wait for translation layers to settle before clearing jump intent",
   );
 });
+
+test("Opening popup or floating dictionary while bars are hidden keeps tpo-bars-hidden active", () => {
+  const bridgeSrc = fs.readFileSync(
+    path.join(rootDir, "tipitakapali_org_app/lib/features/webview/tipitaka_webview_screen.dart"),
+    "utf8",
+  );
+  const bridgeMatch = bridgeSrc.match(/const String _languageMenuBridgeScript = r'''([\s\S]*?)''';/);
+  assert.ok(bridgeMatch, "bridge script found");
+
+  const bodyClasses = new Set(["window-scroll", "tpo-bars-hidden"]);
+  let hasDictOverlay = false;
+  let hasSidebar = false;
+  let scrollTop = 260;
+  let now = 700000;
+  const dispatchedEvents = [];
+  let observerCb = null;
+
+  const win = {
+    innerHeight: 600,
+    scrollY: 260,
+    location: { hostname: "127.0.0.1" },
+    localStorage: { getItem: () => null, setItem: noop },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    getComputedStyle: () => ({ getPropertyValue: () => "#ffffff", backgroundColor: "rgb(255,255,255)" }),
+    MutationObserver: class {
+      constructor(cb) { observerCb = cb; }
+      observe() {}
+      disconnect() {}
+    },
+    addEventListener: noop,
+    CustomEvent: class CustomEvent { constructor(t, i = {}) { this.type = t; this.detail = i.detail; } },
+    dispatchEvent: (ev) => { dispatchedEvents.push(ev); },
+    requestAnimationFrame: (fn) => fn(),
+  };
+  win.window = win;
+  win.Date = { now: () => now };
+  win.setTimeout = () => 1;
+  win.clearTimeout = noop;
+  win.setInterval = () => 1;
+
+  const docListeners = new Map();
+  win.document = {
+    head: { appendChild: noop },
+    documentElement: { clientHeight: 600, scrollHeight: 3000, scrollTop: 260 },
+    body: {
+      scrollHeight: 3000,
+      scrollTop: 260,
+      classList: {
+        contains: (c) => bodyClasses.has(c),
+        toggle: (c, f) => { if (f) bodyClasses.add(c); else bodyClasses.delete(c); return Boolean(f); },
+        add: (c) => bodyClasses.add(c),
+        remove: (c) => bodyClasses.delete(c),
+      },
+    },
+    getElementById: () => null,
+    createElement: () => ({ id: "", textContent: "", style: {}, setAttribute: noop, appendChild: noop }),
+    querySelectorAll: () => [],
+    querySelector: (sel) => {
+      if (sel.includes(".dict-overlay") && hasDictOverlay) return {};
+      if (sel === "aside.app-sidebar" && hasSidebar) {
+        return { classList: { contains: () => false }, getBoundingClientRect: () => ({ width: 280, right: 280 }) };
+      }
+      if (sel.includes("main.content-area")) return { scrollTop, scrollHeight: 3000, clientHeight: 600 };
+      return null;
+    },
+    addEventListener: (t, fn) => {
+      if (!docListeners.has(t)) docListeners.set(t, []);
+      docListeners.get(t).push(fn);
+    },
+  };
+  win.document.scrollingElement = win.document.documentElement;
+
+  vm.runInNewContext(bridgeMatch[1], win);
+
+  // 1. Open popup/floating dictionary while bars are hidden -> MutationObserver + scroll must keep bars hidden
+  hasDictOverlay = true;
+  now += 300;
+  observerCb?.([{ target: null }]);
+  for (const fn of docListeners.get("scroll") || []) fn({ type: "scroll", target: win.document });
+
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), true, "Dictionary popup must not reveal hidden bars");
+  assert.equal(
+    dispatchedEvents.some((ev) => ev.type === "tipitaka:bridge-bars-visibility" && ev.detail?.visible === true),
+    false,
+    "Dictionary popup must not emit visible:true",
+  );
+
+  // 2. Opening Navigation Tree sidebar while bars are hidden still reveals bars
+  hasDictOverlay = false;
+  hasSidebar = true;
+  now += 300;
+  observerCb?.([{ target: null }]);
+  assert.equal(bodyClasses.has("tpo-bars-hidden"), false, "Opening sidebar must still reveal hidden bars");
+});

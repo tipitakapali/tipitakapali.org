@@ -18,10 +18,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DB_DIR="${DB_DIR:-$APP_DIR/../server_api/db}"
 OUT_DIR="${OUT_DIR:-$APP_DIR/build/release_assets}"
-MANIFEST_PATH="${MANIFEST_PATH:-$APP_DIR/assets/databases_manifest.json}"
+MANIFEST_PATH="${MANIFEST_PATH:-$APP_DIR/assets/databases_manifest_v2.json}"
 HASH_CACHE="${HASH_CACHE:-$APP_DIR/.db_upload_hashes.json}"
 RELEASE_REPO="${RELEASE_REPO:-}"
-RELEASE_TAG="${RELEASE_TAG:-db}"
+RELEASE_TAG="${RELEASE_TAG:-db-v2}"
 ONLY_FILTER="${ONLY_FILTER:-}"
 DRY_RUN=false
 FORCE=false
@@ -168,7 +168,8 @@ if not manifest_only:
         os.path.join(app_dir, "..", "server_api", "rebuild_bold_db.js")
     )
     if (
-        matches_filter("bold_definitions.db")
+        (force or not os.path.exists(os.path.join(db_dir, "bold_definitions.db")))
+        and matches_filter("bold_definitions.db")
         and os.path.exists(os.path.join(db_dir, "tipitaka.db"))
         and os.path.exists(rebuild_bold_script)
         and not dry_run
@@ -200,7 +201,9 @@ if not manifest_only:
         prev_manifest_sha = (entry.get("checksum") or "").strip().lower()
         manifest_sha_changed = prev_manifest_sha != db_sha
         missing_zip_metadata = not entry.get("zipSha256") or not entry.get("size")
-        remote_missing = (remote_checked and zip_name not in remote_assets) or release_missing
+        existing_url = str(entry.get("url") or "")
+        targets_this_tag = (not existing_url) or (f"/releases/download/{tag}/" in existing_url)
+        remote_missing = (targets_this_tag and remote_checked and zip_name not in remote_assets) or release_missing
 
         # Only consider a file changed when its SHA-256 differs from the manifest,
         # zip metadata is missing, or --force was explicitly passed. Do NOT rebuild zips
@@ -332,7 +335,12 @@ if should_upload_release:
             check=True,
         )
 
-    upload_files = [*to_upload, manifest_path]
+    upload_manifest_path = manifest_path
+    if os.path.basename(manifest_path) != "databases_manifest.json":
+        import shutil
+        upload_manifest_path = os.path.join(out_dir, "databases_manifest.json")
+        shutil.copy2(manifest_path, upload_manifest_path)
+    upload_files = [*to_upload, upload_manifest_path]
     cmd = ["gh", "release", "upload", tag, "--repo", repo, "--clobber", *upload_files]
     print(f"Uploading {len(upload_files)} asset(s) to {repo}@{tag}...")
     subprocess.run(cmd, check=True)
