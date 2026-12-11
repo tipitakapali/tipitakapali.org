@@ -1,4 +1,4 @@
-name: Build Windows and Linux
+name: Build Release (Windows, Linux, Android)
 
 on:
   workflow_dispatch:
@@ -6,12 +6,13 @@ on:
       platform:
         description: 'Target platform(s) to build'
         required: true
-        default: 'both'
+        default: 'all'
         type: choice
         options:
-          - both
+          - all
           - windows
           - linux
+          - android
       create_draft_release:
         description: 'Create/update Draft GitHub Release with store badges Markdown'
         required: false
@@ -23,14 +24,6 @@ on:
         default: ''
         type: string
   push:
-    branches:
-      - main
-    paths:
-      - 'tipitakapali_org_app/**'
-      - '.github/workflows/build_windows_linux.yml'
-      - '!tipitakapali_org_app/assets/databases_manifest.json'
-      - '!tipitakapali_org_app/.db_upload_hashes.json'
-      - '!tipitakapali_org_app/**/*.md'
     tags:
       - 'v*'
 
@@ -44,7 +37,7 @@ concurrency:
 jobs:
   build_windows:
     name: Windows (x64 + MSIX)
-    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'both' || inputs.platform == 'windows'
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     defaults:
       run:
@@ -99,8 +92,8 @@ jobs:
           if-no-files-found: error
 
   build_linux:
-    name: Linux (x64)
-    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'both' || inputs.platform == 'linux'
+    name: Linux (x64 AppImage, deb, tar.gz)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     runs-on: ubuntu-latest
     container:
       image: debian:testing
@@ -110,6 +103,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git jq unzip xz-utils zip zstd file binutils python3 \
+            squashfs-tools desktop-file-utils \
             libglu1-mesa clang cmake ninja-build pkg-config \
             libgtk-3-dev libsqlite3-dev libepoxy-dev \
             libsecret-1-dev libwayland-dev \
@@ -202,11 +196,161 @@ jobs:
 
           tar -C dist -czf dist/tipitakapali-linux-x64.tar.gz tipitakapali-linux-x64
 
-      - name: Upload Linux release artifact
+      - name: Package Linux .deb
+        working-directory: tipitakapali_org_app
+        run: |
+          APP_VERSION="$(python3 - <<'PY'
+          import re
+          text = open('pubspec.yaml', 'r', encoding='utf-8').read()
+          m = re.search(r'^version:\s*([0-9]+(?:\.[0-9]+)+)', text, re.MULTILINE)
+          assert m, 'Could not parse version from pubspec.yaml'
+          print(m.group(1))
+          PY
+          )"
+          DEB_ROOT="dist/deb-root"
+          rm -rf "$DEB_ROOT"
+          mkdir -p "$DEB_ROOT/DEBIAN" \
+                   "$DEB_ROOT/usr/lib/tipitakapali" \
+                   "$DEB_ROOT/usr/bin" \
+                   "$DEB_ROOT/usr/share/applications" \
+                   "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps" \
+                   "$DEB_ROOT/usr/share/pixmaps"
+          cp -a dist/tipitakapali-linux-x64/. "$DEB_ROOT/usr/lib/tipitakapali/"
+          cat <<'EOF' > "$DEB_ROOT/usr/bin/tipitakapali_app"
+          #!/usr/bin/env bash
+          export LD_LIBRARY_PATH="/usr/lib/tipitakapali/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec /usr/lib/tipitakapali/tipitakapali_app "$@"
+          EOF
+          chmod 755 "$DEB_ROOT/usr/bin/tipitakapali_app"
+          sed 's|^Exec=.*|Exec=/usr/bin/tipitakapali_app|' install/linux/tipitakapali.desktop > "$DEB_ROOT/usr/share/applications/tipitakapali.desktop"
+          cp assets/icons/icon.png "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/tipitakapali_app.png"
+          cp assets/icons/icon.png "$DEB_ROOT/usr/share/pixmaps/tipitakapali_app.png"
+          cat <<EOF > "$DEB_ROOT/DEBIAN/control"
+          Package: tipitakapali
+          Version: ${APP_VERSION}
+          Section: education
+          Priority: optional
+          Architecture: amd64
+          Maintainer: TipitakaPali.org <contact@tipitakapali.org>
+          Depends: libgtk-3-0t64 | libgtk-3-0, libsqlite3-0, libepoxy0, libsecret-1-0
+          Description: Tipitaka Pali CST Offline Reader & Dictionaries
+          EOF
+          dpkg-deb --build --root-owner-group "$DEB_ROOT" dist/tipitakapali-linux-x64.deb
+
+      - name: Package Linux .AppImage
+        working-directory: tipitakapali_org_app
+        run: |
+          APP_DIR="dist/AppDir"
+          rm -rf "$APP_DIR"
+          mkdir -p "$APP_DIR/usr/bin"
+          cp -a dist/tipitakapali-linux-x64/. "$APP_DIR/usr/bin/"
+          cat <<'EOF' > "$APP_DIR/AppRun"
+          #!/usr/bin/env bash
+          HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          export LD_LIBRARY_PATH="$HERE/usr/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$HERE/usr/bin/tipitakapali_app" "$@"
+          EOF
+          chmod 755 "$APP_DIR/AppRun"
+          cp install/linux/tipitakapali.desktop "$APP_DIR/tipitakapali.desktop"
+          cp assets/icons/icon.png "$APP_DIR/tipitakapali_app.png"
+          ln -sf tipitakapali_app.png "$APP_DIR/.DirIcon"
+          curl -fsSL -o /tmp/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool-x86_64.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 /tmp/appimagetool-x86_64.AppImage --no-appstream \
+            "$APP_DIR" dist/tipitakapali-linux-x64.AppImage
+
+      - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v7
         with:
           name: tipitakapali-linux-x64
-          path: tipitakapali_org_app/dist/tipitakapali-linux-x64.tar.gz
+          path: |
+            tipitakapali_org_app/dist/tipitakapali-linux-x64.tar.gz
+            tipitakapali_org_app/dist/tipitakapali-linux-x64.deb
+            tipitakapali_org_app/dist/tipitakapali-linux-x64.AppImage
+          if-no-files-found: error
+
+  build_android:
+    name: Android (Production Release APK)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'android'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tipitakapali_org_app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: 'stable'
+          cache: true
+
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS; do
+            if [ -z "${!var:-}" ]; then
+              echo "Error: GitHub Actions secret $var is not set." >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > android/release-keystore.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=release-keystore.jks\n' \
+            "$ANDROID_STORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" > android/key.properties
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Build Android release APK
+        run: flutter build apk --release
+
+      - name: Package release APK
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [[ "$GITHUB_REF_NAME" == v* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+          elif [ -n "${INPUT_RELEASE_TAG:-}" ]; then
+            RAW_TAG="${INPUT_RELEASE_TAG#v}"
+            TAG_NAME="v${RAW_TAG}"
+          else
+            RAW_VER="$(python3 - <<'PY'
+          import re
+          text = open('pubspec.yaml', 'r', encoding='utf-8').read()
+          m = re.search(r'^version:\s*([0-9]+(?:\.[0-9]+)+)', text, re.MULTILINE)
+          assert m, 'Could not parse version from pubspec.yaml'
+          print(m.group(1))
+          PY
+          )"
+            TAG_NAME="v${RAW_VER}"
+          fi
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/Tipitakapali.org_${TAG_NAME}.apk"
+
+      - name: Clean up Android signing secrets
+        if: always()
+        run: rm -f android/key.properties android/release-keystore.jks
+
+      - name: Upload Android release APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tipitakapali-android-apk
+          path: tipitakapali_org_app/dist/Tipitakapali.org_*.apk
           if-no-files-found: error
 
   publish_tag_release:
@@ -214,10 +358,11 @@ jobs:
     needs:
       - build_windows
       - build_linux
+      - build_android
     if: >-
       !cancelled() &&
-      (needs.build_windows.result == 'success' || needs.build_linux.result == 'success') &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release))
+      (needs.build_windows.result == 'success' || needs.build_linux.result == 'success' || needs.build_android.result == 'success') &&
+      (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -370,7 +515,7 @@ jobs:
 
           #### Linux (x64)
 
-          - Download `tipitakapali-linux-x64.tar.gz` from **Assets** below or build from [`tipitakapali_org_app/`](https://github.com/tipitakapali/tipitakapali.org/tree/main/tipitakapali_org_app).
+          - Download `tipitakapali-linux-x64.AppImage`, `tipitakapali-linux-x64.deb`, or `tipitakapali-linux-x64.tar.gz` from **Assets** below, or build from [`tipitakapali_org_app/`](https://github.com/tipitakapali/tipitakapali.org/tree/main/tipitakapali_org_app).
           EOF
 
           TAG_NAME="$TAG_NAME" python3 - <<'PY'
