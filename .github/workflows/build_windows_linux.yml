@@ -62,6 +62,27 @@ jobs:
       - name: Build Windows release
         run: flutter build windows --release
 
+      - name: Sign Windows binary (optional)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64) -or [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD)) {
+            Write-Host "Skipping portable Windows EXE signing (WINDOWS_CERT_BASE64 / WINDOWS_CERT_PASSWORD not set). Store MSIX (tipitakapali_org.msix) is signed by Microsoft on Partner Center upload."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "windows-codesign.pfx"
+          $cleanB64 = ($env:WINDOWS_CERT_BASE64 -replace "[\r\n]", "")
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($cleanB64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found in Windows SDK." }
+          $tsUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:WINDOWS_TIMESTAMP_URL }
+          & $signtool sign /fd SHA256 /tr $tsUrl /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD "build\windows\x64\runner\Release\tipitakapali_app.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool.exe failed with exit code $LASTEXITCODE" }
+
       - name: Package portable Windows zip
         shell: pwsh
         run: |
@@ -76,6 +97,26 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist/msix | Out-Null
           Copy-Item build/windows/x64/runner/Release/*.msix dist/msix/
+
+      - name: Create signed sideload MSIX (optional)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_CERT_PUBLISHER: ${{ secrets.WINDOWS_CERT_PUBLISHER }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "windows-codesign.pfx"
+          if ((Test-Path $pfx) -and -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD) -and -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PUBLISHER)) {
+            dart run msix:create --build-windows false --store false --output-name tipitakapali-windows-x64 --publisher "$env:WINDOWS_CERT_PUBLISHER" --certificate-path "$pfx" --certificate-password "$env:WINDOWS_CERT_PASSWORD"
+            Copy-Item build/windows/x64/runner/Release/tipitakapali-windows-x64.msix dist/msix/ -Force
+          }
+
+      - name: Clean up Windows signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "windows-codesign.pfx"
+          if (Test-Path $pfx) { Remove-Item $pfx -Force }
 
       - name: Upload Windows MSIX artifact
         uses: actions/upload-artifact@v7
@@ -103,7 +144,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git jq unzip xz-utils zip zstd file binutils python3 \
-            squashfs-tools desktop-file-utils \
+            gnupg squashfs-tools desktop-file-utils \
             libglu1-mesa clang cmake ninja-build pkg-config \
             libgtk-3-dev libsqlite3-dev libepoxy-dev \
             libsecret-1-dev libwayland-dev \
@@ -282,7 +323,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -405,37 +446,13 @@ jobs:
           <div align="center">
             <img width="1024" height="448" alt="Tipitakapali.org" src="https://github.com/user-attachments/assets/ae84e971-8d50-444e-8f83-2ef4acee2b1d" />
             <br /><br />
-            <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android">
-              <picture>
-                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN_light.svg" />
-                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" />
-                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play (Android)" />
-              </picture>
-            </a>
+            <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN_light.svg" /><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play (Android)" /></picture></a>
             <span>&nbsp;&nbsp;</span>
-            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213">
-              <picture>
-                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store-light.svg" />
-                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" />
-                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" />
-              </picture>
-            </a>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store-light.svg" /><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" /></picture></a>
             <span>&nbsp;&nbsp;</span>
-            <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh">
-              <picture>
-                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft-light.svg" />
-                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" />
-                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft (Windows)" />
-              </picture>
-            </a>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft-light.svg" /><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft (Windows)" /></picture></a>
             <span>&nbsp;&nbsp;</span>
-            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
-              <picture>
-                <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
-                <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" />
-                <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store (macOS)" />
-              </picture>
-            </a>
+            <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" /><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store (macOS)" /></picture></a>
             <br /><br />
             <a target="_blank" rel="noopener noreferrer" href="https://tipitakapali.org/download"><strong>Official Download Page (tipitakapali.org/download)</strong></a>
             &nbsp;&bull;&nbsp;
@@ -451,34 +468,21 @@ jobs:
           <details open>
           <summary><strong>What’s new in __TAG_NAME__:</strong></summary>
 
-          - 🍎 **Unified iOS, iPadOS & macOS App Store Release:** [Tipitaka Pali CST on the App Store](https://apps.apple.com/app/id6743404213) now delivers both iPhone/iPad and native macOS (Apple Silicon & Intel) under one unified listing.
-          - 🌐 **New Downloads Hub:** Added [https://tipitakapali.org/download](https://tipitakapali.org/download) with automatic device detection and official store badges.
-          - 🔤 **Enabled Languages Custom Order:** Moving **Pāḷi** below modern translations now renders sentence-by-sentence layers in your exact configured order.
-          - 📖 **Sentence Mode Reliability:** Improved local/offline `As Sentence` chapter bundle loading and fallbacks.
-          - 📱 **Navigation & Mobile Scroll Stability:** Fixed top/bottom and tab bars staying visible when opening chapters from **Recent History**, and eliminated bar bounce/flicker during small touch scrolls on mobile.
+          - 🌐 **27 Translation Languages (+4 New):** Added **Malay** (`ms`), **Kannada** (`kn`), **Gujarati** (`gu`), and **Telugu** (`te`, complete 217 books) with full-text search (FTS5).
+          - 📚 **Updated Translation Databases:** Refreshed **Lao**, **Czech**, **Marathi**, and **Indonesian** translation databases and FTS5 search indexes on `db-v2`.
+          - 🔍 **Improved Language Menu:** Added an instant language search box (native names, English names, and ISO codes) and a responsive 2-column layout on wider screens.
+          - 📖 **Reader & Startup Fixes:** Fixed hidden toolbars reappearing when tapping a word to open the dictionary, and fixed false stale-manifest database update prompts on startup.
           </details>
 
           ---
 
           ### 1. Mobile Apps (Android, iPhone & iPad)
 
-          <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android">
-            <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN_light.svg" />
-              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" />
-            </picture>
-          </a>
+          <a target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN_light.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/Google_Play_Store_badge_EN.svg" alt="Get it on Google Play" /></picture></a>
           <span>&nbsp;&nbsp;</span>
-          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213">
-            <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store-light.svg" />
-              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" />
-            </picture>
-          </a>
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store-light.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-app-store.svg" alt="Download on the App Store (iPhone &amp; iPad)" /></picture></a>
           <span>&nbsp;&nbsp;</span>
-          <a target="_blank" rel="noopener noreferrer" href="https://github.com/tipitakapali/tipitakapali.org/releases/download/__TAG_NAME__/Tipitakapali.org___TAG_NAME__.apk">
-            <img height="44" src="https://github.com/user-attachments/assets/4898254e-6d65-49df-ac18-2e1cde96b029" alt="Download Direct Android APK" />
-          </a>
+          <a target="_blank" rel="noopener noreferrer" href="https://github.com/tipitakapali/tipitakapali.org/releases/download/__TAG_NAME__/Tipitakapali.org___TAG_NAME__.apk"><img height="44" src="https://github.com/user-attachments/assets/4898254e-6d65-49df-ac18-2e1cde96b029" alt="Download Direct Android APK" /></a>
 
           - **Android (Recommended):** [Google Play Store](https://play.google.com/store/apps/details?id=org.tipitakapali.android)
           - **iPhone & iPad:** [Apple App Store](https://apps.apple.com/app/id6743404213)
@@ -492,24 +496,14 @@ jobs:
 
           #### Windows (Windows 10 & 11)
 
-          <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh">
-            <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft-light.svg" />
-              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft" />
-            </picture>
-          </a>
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.microsoft.com/detail/9nl71sjp2xmh"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft-light.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/get-it-from-microsoft.svg" alt="Get it from Microsoft" /></picture></a>
 
           - **Official Microsoft Store (Recommended):** [Download Tipitaka Pali CST on Microsoft Store](https://apps.microsoft.com/detail/9nl71sjp2xmh)
-          - Portable archive / Store MSIX (`tipitakapali-windows-x64.zip`, `tipitakapali_org.msix`) attached in **Assets** below.
+          - Portable archive (`tipitakapali-windows-x64.zip`) and Microsoft Store submission package (`tipitakapali_org.msix`) attached in **Assets** below.
 
           #### macOS (Apple Silicon & Intel)
 
-          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac">
-            <picture>
-              <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" />
-              <img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" />
-            </picture>
-          </a>
+          <a target="_blank" rel="noopener noreferrer" href="https://apps.apple.com/app/id6743404213?platform=mac"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store-light.svg" /><img height="44" src="https://raw.githubusercontent.com/tipitakapali/tipitakapali.org/main/public/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" /></picture></a>
 
           - **Official Mac App Store (Recommended, Unified with iOS):** [Download Tipitaka Pali CST on the Mac App Store](https://apps.apple.com/app/id6743404213?platform=mac) (no separate `.dmg` installer needed).
 
