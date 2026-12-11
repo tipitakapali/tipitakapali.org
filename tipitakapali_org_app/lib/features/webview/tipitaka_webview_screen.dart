@@ -129,7 +129,11 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
   Future<void> _maybeShowUpdatesDialog() async {
     if (_updateDialogShown || !mounted) return;
     final state = ref.read(downloadControllerProvider);
-    if (state.availableUpdates.isEmpty || state.updateDialogDismissed) return;
+    if (state.availableUpdates.isEmpty ||
+        state.updateDialogDismissed ||
+        state.isFetchingManifest) {
+      return;
+    }
     _updateDialogShown = true;
     final updated = await _runWithPausedAndroidWebView(
       () => DatabaseUpdatesDialog.show(context),
@@ -644,7 +648,10 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
   Widget build(BuildContext context) {
     ref.listen<bool>(
       downloadControllerProvider.select(
-        (s) => s.availableUpdates.isNotEmpty && !s.updateDialogDismissed,
+        (s) =>
+            s.availableUpdates.isNotEmpty &&
+            !s.updateDialogDismissed &&
+            !s.isFetchingManifest,
       ),
       (prev, shouldPrompt) {
         if (shouldPrompt && !_updateDialogShown) {

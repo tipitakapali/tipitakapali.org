@@ -26,6 +26,7 @@ class DatabaseUpdatesDialog extends ConsumerStatefulWidget {
 
 class _DatabaseUpdatesDialogState extends ConsumerState<DatabaseUpdatesDialog> {
   bool _started = false;
+  bool _autoDismissed = false;
   String? _error;
 
   Future<void> _startUpdate() async {
@@ -69,6 +70,13 @@ class _DatabaseUpdatesDialogState extends ConsumerState<DatabaseUpdatesDialog> {
 
     final running =
         _started || state.isBatchInstalling || state.hasActiveTransfers;
+
+    if (!running && updates.isEmpty && _error == null && !_autoDismissed) {
+      _autoDismissed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).pop(false);
+      });
+    }
 
     final totalBytes = updates.fold<int>(
       0,

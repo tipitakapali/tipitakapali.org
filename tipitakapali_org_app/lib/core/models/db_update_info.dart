@@ -92,6 +92,14 @@ bool isDatabaseUpdateAvailable({
     if (remoteAsset.version > recordedMeta.version) {
       return true;
     }
+    if (remoteAsset.version < recordedMeta.version) {
+      return false;
+    }
+    if (recordedMeta.updated != null &&
+        remoteUpdated != null &&
+        remoteUpdated.compareTo(recordedMeta.updated!) < 0) {
+      return false;
+    }
     if (recordedMeta.checksum != null && remoteChecksum != null) {
       if (recordedMeta.checksum != remoteChecksum) {
         return true;

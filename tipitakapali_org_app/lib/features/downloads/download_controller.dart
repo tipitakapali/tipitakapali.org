@@ -343,8 +343,12 @@ class DownloadController extends Notifier<DownloadCenterState> {
         await prefs.setBool(_prefOnboardingCompleted, false);
       }
 
+      final willCheckUpdatesInBackground =
+          fetchRemote && installed.containsKey('tipitaka.db') && onboardingDone;
+
       state = state.copyWith(
         isInitializing: false,
+        isFetchingManifest: willCheckUpdatesInBackground,
         manifest: bundled,
         selectedLanguageCode: savedLang,
         selectedPaliScript: savedScript,
@@ -408,24 +412,34 @@ class DownloadController extends Notifier<DownloadCenterState> {
         clearWarning: !silentOffline,
       );
     }
-    final result = await _releaseService.fetchOfficialRelease();
-    if (_disposed) return result;
-    final updates = await _computeAvailableUpdates(
-      manifest: result.manifest,
-      installed: state.installedDbs,
-    );
-    if (_disposed) return result;
-    state = state.copyWith(
-      isFetchingManifest: false,
-      manifest: result.manifest,
-      fetchedLiveRelease: result.fetchedLive,
-      releaseWarning: result.fetchedLive || !silentOffline
-          ? result.warning
-          : state.releaseWarning,
-      clearWarning: result.fetchedLive && result.warning == null,
-      availableUpdates: updates,
-    );
-    return result;
+    try {
+      final result = await _releaseService.fetchOfficialRelease();
+      if (_disposed) return result;
+      final updates = await _computeAvailableUpdates(
+        manifest: result.manifest,
+        installed: state.installedDbs,
+      );
+      if (_disposed) return result;
+      state = state.copyWith(
+        isFetchingManifest: false,
+        manifest: result.manifest,
+        fetchedLiveRelease: result.fetchedLive,
+        releaseWarning: result.fetchedLive || !silentOffline
+            ? result.warning
+            : state.releaseWarning,
+        clearWarning: result.fetchedLive && result.warning == null,
+        availableUpdates: updates,
+      );
+      return result;
+    } catch (e) {
+      if (!_disposed) {
+        state = state.copyWith(
+          isFetchingManifest: false,
+          releaseWarning: silentOffline ? state.releaseWarning : e.toString(),
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Checks the online repository `databases_manifest.json` (and GitHub Release

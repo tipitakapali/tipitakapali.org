@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:tipitakapali_app/core/models/db_manifest.dart';
+import 'package:tipitakapali_app/core/models/db_update_info.dart';
 import 'package:tipitakapali_app/core/services/github_release_service.dart';
 import 'package:tipitakapali_app/core/storage/db_storage_service.dart';
 import 'package:tipitakapali_app/features/downloads/download_controller.dart';
@@ -600,4 +601,95 @@ void main() {
       expect(invalidList, isNot(contains('partial.db')));
     },
   );
+
+  test('isDatabaseUpdateAvailable never treats older bundled version or older date as an update', () {
+    final manifest = DatabaseManifest.fromJsonString(
+      jsonEncode({
+        'version': 1,
+        'releaseRepo': 'tipitakapali/tipitakapali.org',
+        'releaseTag': 'db-v2',
+        'core': <String, dynamic>{},
+        'dictionaries': <String, dynamic>{},
+        'languages': <String, dynamic>{},
+      }),
+    );
+    final installed = InstalledDbInfo(
+      filename: 'translation_id.db',
+      path: '/tmp/translation_id.db',
+      sizeBytes: 55762944,
+      modifiedAt: DateTime.utc(2026, 12, 11),
+      validSqlite: true,
+    );
+    const newerRecorded = InstalledAssetMetadata(
+      version: 3,
+      updated: '2026-12-11',
+      checksum: 'new_sha',
+    );
+    const olderBundledAsset = DatabaseAsset(
+      id: 'translation_id',
+      filename: 'translation_id.db',
+      assetName: 'translation_id.db.zip',
+      title: 'Indonesian Translation DB',
+      category: DbCategory.translation,
+      version: 2,
+      updated: '2026-11-21',
+      checksum: 'old_sha',
+      url: 'https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_id.db.zip',
+    );
+
+    // 1. Older bundled version (v2 < v3) -> false
+    expect(
+      isDatabaseUpdateAvailable(
+        remoteAsset: olderBundledAsset,
+        installed: installed,
+        recordedMeta: newerRecorded,
+        manifest: manifest,
+      ),
+      isFalse,
+    );
+
+    // 2. Same version (v3 == v3) but older remote date (2026-11-21 < 2026-12-11) -> false
+    const sameVersionOlderDate = DatabaseAsset(
+      id: 'translation_id',
+      filename: 'translation_id.db',
+      assetName: 'translation_id.db.zip',
+      title: 'Indonesian Translation DB',
+      category: DbCategory.translation,
+      version: 3,
+      updated: '2026-11-21',
+      checksum: 'old_sha',
+      url: 'https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_id.db.zip',
+    );
+    expect(
+      isDatabaseUpdateAvailable(
+        remoteAsset: sameVersionOlderDate,
+        installed: installed,
+        recordedMeta: newerRecorded,
+        manifest: manifest,
+      ),
+      isFalse,
+    );
+
+    // 3. Newer version (v4 > v3) -> true
+    const newerRemoteAsset = DatabaseAsset(
+      id: 'translation_id',
+      filename: 'translation_id.db',
+      assetName: 'translation_id.db.zip',
+      title: 'Indonesian Translation DB',
+      category: DbCategory.translation,
+      version: 4,
+      updated: '2026-12-12',
+      checksum: 'newer_sha',
+      url: 'https://github.com/tipitakapali/tipitakapali.org/releases/download/db-v2/translation_id.db.zip',
+    );
+    expect(
+      isDatabaseUpdateAvailable(
+        remoteAsset: newerRemoteAsset,
+        installed: installed,
+        recordedMeta: newerRecorded,
+        manifest: manifest,
+      ),
+      isTrue,
+    );
+  });
 }
