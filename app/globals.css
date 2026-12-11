@@ -5965,6 +5965,37 @@ input.tpo-lang-switch.tpo-lang-switch-offline[type="checkbox"]:checked::after {
   }
 }
 
+/* Language Menu: responsive container-query 2-column grid for Available Languages */
+.tpo-lang-avail-wrap {
+  container-type: inline-size;
+}
+
+.tpo-lang-avail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+}
+
+@container (min-width: 500px) {
+  .tpo-lang-avail-grid:not(.is-offline) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+}
+
+@container (min-width: 600px) {
+  .tpo-lang-avail-grid.is-offline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+}
+
+/* Hide native WebKit search cancel button since we render a custom accessible clear button */
+input.tpo-lang-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 body.window-scroll .app-header {
   position: sticky;
   top: 0;

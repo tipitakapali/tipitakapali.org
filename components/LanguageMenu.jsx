@@ -22,6 +22,7 @@ import {
   Download,
   Trash2,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import { useThemeSettings, getDefaultTranslationSlotColor } from '../context/ThemeSettingsContext';
 import { PALI_SCRIPTS_LIST } from '../services/transliterate';
@@ -123,35 +124,52 @@ export function moveEnabledLanguageOrder(translationOrder, enabledIds, targetId,
 }
 
 export const TRANSLATIONS = [
-  { id: 'pali', label: 'Pāḷi (Root Canon)', flag: '☸️', desc: 'Chaṭṭha Saṅgāyana Tipiṭaka (VRI)', color: '#8b2500' },
-  { id: 'english', label: 'English', flag: '🇬🇧', desc: 'English Translation • 1.28M sentences', color: '#2563eb' },
-  { id: 'vietnamese', label: 'Tiếng Việt', flag: '🇻🇳', desc: 'Bản dịch Tiếng Việt • 1.28M câu', color: '#dc2626' },
-  { id: 'myanmar', label: 'မြန်မာ', flag: '🇲🇲', desc: 'မြန်မာဘာသာပြန် • 1.28M စာကြောင်း', color: '#059669' },
-  { id: 'my_nissaya', label: 'မြန်မာ နိဿယ', flag: '🇲🇲', desc: 'Myanmar Nissaya • 570K စာကြောင်း', color: '#4d7c0f' },
-  { id: 'sinhala', label: 'සිංහල', flag: '🇱🇰', desc: 'සිංහල පරිවර්තනය • 1.21M වාක්‍ය', color: '#d97706' },
-  { id: 'chinese', label: '中文', flag: '🇨🇳', desc: '中文翻译 • 1.27M 句', color: '#9f1239' },
-  { id: 'khmer', label: 'ភាសាខ្មែរ', flag: '🇰🇭', desc: 'ការបកប្រែជាភាសាខ្មែរ • 1.18M ប្រយោគ', color: '#0891b2' },
-  { id: 'thai', label: 'ไทย', flag: '🇹🇭', desc: 'ฉบับแปลภาษาไทย • 1.27M ประโยค', color: '#7c3aed' },
-  { id: 'lao', label: 'ລາວ', flag: '🇱🇦', desc: 'ການແປພາສາລາວ • 387K ປະໂຫຍກ', color: '#115e59' },
-  { id: 'tamil', label: 'தமிழ்', flag: '🇮🇳', desc: 'தமிழ் மொழிபெயர்ப்பு • 1.22M வாக்கியங்கள்', color: '#c2410c' },
-  { id: 'hindi', label: 'हिन्दी', flag: '🇮🇳', desc: 'हिन्दी अनुवाद • 1.22M वाक्य', color: '#6b21a8' },
-  { id: 'marathi', label: 'मराठी', flag: '🇮🇳', desc: 'मराठी अनुवाद • 1.22M वाक्य', color: '#ea580c' },
-  { id: 'indonesian', label: 'Bahasa Indonesia', flag: '🇮🇩', desc: 'Terjemahan Bahasa Indonesia • 1.22M kalimat', color: '#c026d3' },
-  { id: 'czech', label: 'Čeština', flag: '🇨🇿', desc: 'Český překlad • 1.22M vět', color: '#0284c7' },
-  { id: 'malay', label: 'Bahasa Melayu', flag: '🇲🇾', desc: 'Terjemahan Bahasa Melayu • 1.22M ayat', color: '#0f766e' },
-  { id: 'kannada', label: 'ಕನ್ನಡ', flag: '🇮🇳', desc: 'ಕನ್ನಡ ಅನುವಾದ • 1.03M ವಾಕ್ಯಗಳು', color: '#a16207' },
-  { id: 'gujarati', label: 'ગુજરાતી', flag: '🇮🇳', desc: 'ગુજરાતી અનુવાદ • 849K વાક્યો', color: '#be123c' },
-  { id: 'telugu', label: 'తెలుగు', flag: '🇮🇳', desc: 'తెలుగు అనువాదం • 1.22M వాక్యాలు', color: '#1d4ed8' },
-  { id: 'german', label: 'Deutsch', flag: '🇩🇪', desc: 'Deutsche Übersetzung • 1.28M Sätze', color: '#475569' },
-  { id: 'spanish', label: 'Español', flag: '🇪🇸', desc: 'Traducción en Español • 1.27M oraciones', color: '#b45309' },
-  { id: 'french', label: 'Français', flag: '🇫🇷', desc: 'Traduction en Français • 1.27M phrases', color: '#4338ca' },
-  { id: 'japanese', label: '日本語', flag: '🇯🇵', desc: '日本語訳 • 1.25M 文', color: '#db2777' },
-  { id: 'portuguese', label: 'Português', flag: '🇵🇹', desc: 'Tradução em Português • 1.22M frases', color: '#0c4a6e' },
-  { id: 'russian', label: 'Русский', flag: '🇷🇺', desc: 'Русский перевод • 1.22M предложений', color: '#eab308' },
-  { id: 'korean', label: '한국어', flag: '🇰🇷', desc: '한국어 번역 • 1.22M 문장', color: '#4f46e5' },
-  { id: 'nepali', label: 'नेपाली', flag: '🇳🇵', desc: 'नेपाली अनुवाद • 1.22M वाक्य', color: '#9a3412' },
-  { id: 'bengali', label: 'বাংলা', flag: '🇧🇩', desc: 'বাংলা অনুবাদ • 1.27M বাক্য', color: '#047857' },
+  { id: 'pali', label: 'Pāḷi (Root Canon)', englishName: 'Pali', aliases: ['root', 'canon'], flag: '☸️', desc: 'Chaṭṭha Saṅgāyana Tipiṭaka (VRI)', color: '#8b2500' },
+  { id: 'english', label: 'English', englishName: 'English', flag: '🇬🇧', desc: 'English Translation • 1.28M sentences', color: '#2563eb' },
+  { id: 'vietnamese', label: 'Tiếng Việt', englishName: 'Vietnamese', aliases: ['tieng viet'], flag: '🇻🇳', desc: 'Bản dịch Tiếng Việt • 1.28M câu', color: '#dc2626' },
+  { id: 'myanmar', label: 'မြန်မာ', englishName: 'Myanmar', aliases: ['burmese'], flag: '🇲🇲', desc: 'မြန်မာဘာသာပြန် • 1.28M စာကြောင်း', color: '#059669' },
+  { id: 'my_nissaya', label: 'မြန်မာ နိဿယ', englishName: 'Myanmar Nissaya', aliases: ['burmese', 'nissaya'], flag: '🇲🇲', desc: 'Myanmar Nissaya • 570K စာကြောင်း', color: '#4d7c0f' },
+  { id: 'sinhala', label: 'සිංහල', englishName: 'Sinhala', aliases: ['sinhalese', 'sri lanka'], flag: '🇱🇰', desc: 'සිංහල පරිවර්තනය • 1.21M වාක්‍ය', color: '#d97706' },
+  { id: 'chinese', label: '中文', englishName: 'Chinese', aliases: ['mandarin', 'zhongwen'], flag: '🇨🇳', desc: '中文翻译 • 1.27M 句', color: '#9f1239' },
+  { id: 'khmer', label: 'ភាសាខ្មែរ', englishName: 'Khmer', aliases: ['cambodian'], flag: '🇰🇭', desc: 'ការបកប្រែជាភាសាខ្មែរ • 1.18M ប្រយោគ', color: '#0891b2' },
+  { id: 'thai', label: 'ไทย', englishName: 'Thai', flag: '🇹🇭', desc: 'ฉบับแปลภาษาไทย • 1.27M ประโยค', color: '#7c3aed' },
+  { id: 'lao', label: 'ລາວ', englishName: 'Lao', aliases: ['laotian'], flag: '🇱🇦', desc: 'ການແປພາສາລາວ • 387K ປະໂຫຍກ', color: '#115e59' },
+  { id: 'tamil', label: 'தமிழ்', englishName: 'Tamil', flag: '🇮🇳', desc: 'தமிழ் மொழிபெயர்ப்பு • 1.22M வாக்கியங்கள்', color: '#c2410c' },
+  { id: 'hindi', label: 'हिन्दी', englishName: 'Hindi', flag: '🇮🇳', desc: 'हिन्दी अनुवाद • 1.22M वाक्य', color: '#6b21a8' },
+  { id: 'marathi', label: 'मराठी', englishName: 'Marathi', flag: '🇮🇳', desc: 'मराठी अनुवाद • 1.22M वाक्य', color: '#ea580c' },
+  { id: 'indonesian', label: 'Bahasa Indonesia', englishName: 'Indonesian', aliases: ['bahasa'], flag: '🇮🇩', desc: 'Terjemahan Bahasa Indonesia • 1.22M kalimat', color: '#c026d3' },
+  { id: 'czech', label: 'Čeština', englishName: 'Czech', aliases: ['cestina'], flag: '🇨🇿', desc: 'Český překlad • 1.22M vět', color: '#0284c7' },
+  { id: 'malay', label: 'Bahasa Melayu', englishName: 'Malay', aliases: ['bahasa melayu', 'malaysian'], flag: '🇲🇾', desc: 'Terjemahan Bahasa Melayu • 1.22M ayat', color: '#0f766e' },
+  { id: 'kannada', label: 'ಕನ್ನಡ', englishName: 'Kannada', flag: '🇮🇳', desc: 'ಕನ್ನಡ ಅನುವಾದ • 1.03M ವಾಕ್ಯಗಳು', color: '#a16207' },
+  { id: 'gujarati', label: 'ગુજરાતી', englishName: 'Gujarati', flag: '🇮🇳', desc: 'ગુજરાતી અનુવાદ • 849K વાક્યો', color: '#be123c' },
+  { id: 'telugu', label: 'తెలుగు', englishName: 'Telugu', flag: '🇮🇳', desc: 'తెలుగు అనువాదం • 1.22M వాక్యాలు', color: '#1d4ed8' },
+  { id: 'german', label: 'Deutsch', englishName: 'German', aliases: ['deutsch'], flag: '🇩🇪', desc: 'Deutsche Übersetzung • 1.28M Sätze', color: '#475569' },
+  { id: 'spanish', label: 'Español', englishName: 'Spanish', aliases: ['espanol'], flag: '🇪🇸', desc: 'Traducción en Español • 1.27M oraciones', color: '#b45309' },
+  { id: 'french', label: 'Français', englishName: 'French', aliases: ['francais'], flag: '🇫🇷', desc: 'Traduction en Français • 1.27M phrases', color: '#4338ca' },
+  { id: 'japanese', label: '日本語', englishName: 'Japanese', aliases: ['nihongo'], flag: '🇯🇵', desc: '日本語訳 • 1.25M 文', color: '#db2777' },
+  { id: 'portuguese', label: 'Português', englishName: 'Portuguese', aliases: ['portugues'], flag: '🇵🇹', desc: 'Tradução em Português • 1.22M frases', color: '#0c4a6e' },
+  { id: 'russian', label: 'Русский', englishName: 'Russian', aliases: ['russkiy'], flag: '🇷🇺', desc: 'Русский перевод • 1.22M предложений', color: '#eab308' },
+  { id: 'korean', label: '한국어', englishName: 'Korean', aliases: ['hangul'], flag: '🇰🇷', desc: '한국어 번역 • 1.22M 문장', color: '#4f46e5' },
+  { id: 'nepali', label: 'नेपाली', englishName: 'Nepali', flag: '🇳🇵', desc: 'नेपाली अनुवाद • 1.22M वाक्य', color: '#9a3412' },
+  { id: 'bengali', label: 'বাংলা', englishName: 'Bengali', aliases: ['bangla'], flag: '🇧🇩', desc: 'বাংলা অনুবাদ • 1.27M বাক্য', color: '#047857' },
 ];
+
+export function normalizeLangSearchText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+export function filterAvailableLanguages(list, query) {
+  const q = normalizeLangSearchText(query).trim();
+  if (!q) return list;
+  return list.filter((t) => {
+    const dbCode = LANG_ID_TO_DB_CODE[t.id] || '';
+    const fields = [t.label, t.englishName, t.id, dbCode, t.desc, ...(t.aliases || [])];
+    return fields.some((f) => normalizeLangSearchText(f).includes(q));
+  });
+}
 
 export const AVAILABLE_TRANSLATIONS = TRANSLATIONS.filter(
   (t) => t.id !== 'pali' && !t.disabled
@@ -313,6 +331,9 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
   // Accessibility live announcement on language reorder
   const [reorderAnnouncement, setReorderAnnouncement] = useState('');
 
+  // Search filter for Available Translation Languages
+  const [langSearchQuery, setLangSearchQuery] = useState('');
+
   // Offline management state (downloaded DBs, FTS, available updates, active operation)
   const [offlineState, setOfflineState] = useState(() => ({
     installedCodes: initialOfflineState?.installedCodes || [],
@@ -450,7 +471,11 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
           setDisclaimerModalOpen(false);
           setPendingLangId(null);
         } else if (isOpen) {
-          setIsOpen(false);
+          if (langSearchQuery.trim()) {
+            setLangSearchQuery('');
+          } else {
+            setIsOpen(false);
+          }
         }
       }
     };
@@ -458,7 +483,11 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
       window.addEventListener('keydown', handleKeyDown);
     }
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, disclaimerModalOpen, colorPickerTarget, deleteConfirmTarget]);
+  }, [isOpen, disclaimerModalOpen, colorPickerTarget, deleteConfirmTarget, langSearchQuery]);
+
+  useEffect(() => {
+    if (!isOpen) setLangSearchQuery('');
+  }, [isOpen]);
 
   const activeCount = useMemo(() => {
     const current = settings.translations || {};
@@ -566,6 +595,16 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
     }
     return { enabledTranslations: enabled, availableTranslationsList: available };
   }, [orderedTranslations, settings.translations]);
+
+  const filteredAvailableTranslations = useMemo(
+    () => filterAvailableLanguages(availableTranslationsList, langSearchQuery),
+    [availableTranslationsList, langSearchQuery]
+  );
+
+  const matchingEnabledTranslations = useMemo(
+    () => (langSearchQuery.trim() ? filterAvailableLanguages(enabledTranslations, langSearchQuery) : []),
+    [enabledTranslations, langSearchQuery]
+  );
 
   const installedCodeSet = useMemo(() => new Set(offlineState.installedCodes || []), [offlineState.installedCodes]);
   const ftsCodeSet = useMemo(() => new Set(offlineState.ftsCodes || []), [offlineState.ftsCodes]);
@@ -827,7 +866,7 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
             role="dialog"
             aria-modal="true"
             aria-label="Language & Display Settings"
-            className="w-full max-w-lg bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] sm:max-h-[85vh] text-[var(--text-primary)] animate-scale-in"
+            className="w-full max-w-lg sm:max-w-2xl bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[85dvh] text-[var(--text-primary)] animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Body */}
@@ -1240,7 +1279,9 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                     <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-1.5">
                       <span>Available Translation Languages</span>
                       <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-[var(--bg-secondary)] text-[var(--text-muted)] border border-[var(--border-color)]">
-                        {availableTranslationsList.length}
+                        {langSearchQuery.trim()
+                          ? `${filteredAvailableTranslations.length} / ${availableTranslationsList.length}`
+                          : availableTranslationsList.length}
                       </span>
                     </h3>
                     <p className="text-[10px] text-[var(--text-muted)]">
@@ -1250,8 +1291,61 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                     </p>
                   </div>
 
-                  <div className="space-y-1.5">
-                    {availableTranslationsList.map((trans) => {
+                  <search className="relative">
+                    <label htmlFor="tpo-lang-search" className="sr-only">
+                      Search translation languages
+                    </label>
+                    <Search
+                      size={14}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+                    />
+                    <input
+                      id="tpo-lang-search"
+                      name="languageSearch"
+                      type="search"
+                      value={langSearchQuery}
+                      onChange={(e) => setLangSearchQuery(e.target.value)}
+                      placeholder="Search languages (e.g. Malay, Telugu, ไทย, vi)..."
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="search"
+                      className="tpo-lang-search-input w-full pl-8 pr-8 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)] text-base sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-0 focus:border-[var(--accent)] transition"
+                    />
+                    {langSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setLangSearchQuery('')}
+                        aria-label="Clear language search"
+                        title="Clear search"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition cursor-pointer"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </search>
+
+                  <div className="tpo-lang-avail-wrap">
+                    {filteredAvailableTranslations.length === 0 ? (
+                      <div className="px-3 py-4 rounded-xl border border-dashed border-[var(--border-color)] bg-[var(--bg-secondary)]/35 text-center space-y-1.5">
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {matchingEnabledTranslations.length > 0
+                            ? `${matchingEnabledTranslations.map((t) => t.label).join(', ')} already enabled above.`
+                            : `No languages match "${langSearchQuery.trim()}".`}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setLangSearchQuery('')}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[var(--accent)] bg-[var(--accent-light)] border border-[var(--accent-border)] hover:opacity-90 transition cursor-pointer"
+                        >
+                          Clear search
+                        </button>
+                      </div>
+                    ) : (
+                      <div className={`tpo-lang-avail-grid${isOffline ? ' is-offline' : ''}`}>
+                        {filteredAvailableTranslations.map((trans) => {
                       const isDisabled = Boolean(trans.disabled);
                       const dbCode = LANG_ID_TO_DB_CODE[trans.id] || null;
                       const isDownloaded = Boolean(dbCode && installedCodeSet.has(dbCode));
@@ -1266,13 +1360,15 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                         <div
                           key={trans.id}
                           data-lang-id={trans.id}
-                          className={`tpo-lang-row px-3 py-2 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition select-none ${
+                          className={`tpo-lang-row px-3 py-2 rounded-xl border flex ${
+                            isOffline ? 'flex-wrap sm:flex-nowrap' : ''
+                          } items-center justify-between gap-2 transition select-none ${
                             isDisabled
                               ? 'bg-[var(--bg-secondary)]/30 border-[var(--border-color)]/40 opacity-55 cursor-not-allowed'
                               : 'bg-[var(--bg-secondary)]/55 border-[var(--border-color)]/75 hover:border-[var(--border-color)]'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-[120px] flex-1">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             {settings.showTranslationBorders !== false && (
                               <span
                                 className="w-1 self-stretch rounded-full shrink-0"
@@ -1296,6 +1392,12 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                               <div className="min-w-0 flex-1">
                                 <div className="text-xs font-semibold truncate text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
                                   <span>{trans.label}</span>
+                                  {trans.englishName &&
+                                    trans.englishName.toLowerCase() !== trans.label.toLowerCase() && (
+                                      <span className="text-[10.5px] font-normal text-[var(--text-muted)] truncate">
+                                        {trans.englishName}
+                                      </span>
+                                    )}
                                   {isDisabled && (
                                     <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
                                       Coming Soon
@@ -1385,6 +1487,8 @@ export default function LanguageMenu({ forceOfflineMode, initialOfflineState = n
                         </div>
                       );
                     })}
+                      </div>
+                    )}
                   </div>
                 </section>
               </div>

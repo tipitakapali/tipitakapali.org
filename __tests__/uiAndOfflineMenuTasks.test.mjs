@@ -496,7 +496,7 @@ test('LanguageMenu offline mode renders Check in footer (no Databases button, no
   assert.ok(asSentenceMatch, 'As Sentence button rendered');
   assert.doesNotMatch(asSentenceMatch[0], /data-icon="Download"/);
 
-  assert.match(html, /2 downloaded \/ 23/);
+  assert.match(html, /2 downloaded \/ 27/);
   assert.match(html, /2 translation updates available/);
   const availSectionEndIdx = html.lastIndexOf('</section>');
   const updateBannerIdx = html.indexOf('2 translation updates available');
@@ -551,6 +551,42 @@ test('moveEnabledLanguageOrder swaps adjacent enabled items cleanly across disab
     movedDown.filter((id) => enabled.includes(id)),
     ['pali', 'vietnamese', 'english']
   );
+});
+
+test('LanguageMenu renders search box, container-query 2-column grid, English names, and filters accurately', () => {
+  const mod = loadLanguageMenuWithSettings();
+  const { filterAvailableLanguages, TRANSLATIONS } = mod;
+  const html = renderToStaticMarkup(
+    React.createElement(mod.default, { forceOfflineMode: false })
+  );
+
+  // Search box & container-query 2-column grid markup
+  assert.match(html, /<search[^>]*>/);
+  assert.match(html, /id="tpo-lang-search"/);
+  assert.match(html, /type="search"/);
+  assert.match(html, /class="tpo-lang-avail-wrap"/);
+  assert.match(html, /class="tpo-lang-avail-grid"/);
+
+  // English names beside native labels
+  assert.match(html, /Telugu/);
+  assert.match(html, /Malay/);
+  assert.match(html, /Myanmar/);
+
+  // Filtering by English name, native label, diacritic-stripped alias, and ISO code
+  assert.deepEqual(filterAvailableLanguages(TRANSLATIONS, 'telugu').map((t) => t.id), ['telugu']);
+  assert.deepEqual(filterAvailableLanguages(TRANSLATIONS, 'malay').map((t) => t.id), ['malay']);
+  assert.deepEqual(filterAvailableLanguages(TRANSLATIONS, 'burmese').map((t) => t.id), ['myanmar', 'my_nissaya']);
+  assert.deepEqual(filterAvailableLanguages(TRANSLATIONS, 'ไทย').map((t) => t.id), ['thai']);
+  assert.deepEqual(filterAvailableLanguages(TRANSLATIONS, 'tieng viet').map((t) => t.id), ['vietnamese']);
+  assert.deepEqual(filterAvailableLanguages(TRANSLATIONS, 'cestina').map((t) => t.id), ['czech']);
+  assert.ok(filterAvailableLanguages(TRANSLATIONS, 'te').some((t) => t.id === 'telugu'));
+  assert.ok(filterAvailableLanguages(TRANSLATIONS, 'ms').some((t) => t.id === 'malay'));
+
+  // CSS container-query rules in app/globals.css
+  const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
+  assert.match(css, /\.tpo-lang-avail-wrap\s*\{\s*container-type:\s*inline-size;/);
+  assert.match(css, /@container\s*\(min-width:\s*500px\)/);
+  assert.match(css, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
 });
 
 test('Review fixes: sibling text node boundary hit, 767px mobile breakpoint, sidebar triggers, and offline FTS cache sync', () => {
