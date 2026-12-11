@@ -65,8 +65,8 @@ FTS_TIPITAKA_DB = os.path.join(DB_DIR, "fts_tipitaka.db")
 #]
 
 ALL_LANGS = [
-    "be", "cs", "de", "en", "es", "fr", "hi", "id", "ja", "km", "ko", "lo", "mr", "my", "my_nissaya", "ne",
-    "pt", "ru", "si", "ta", "th", "vi", "zh"
+    "be", "cs", "de", "en", "es", "fr", "gu", "hi", "id", "ja", "km", "kn", "ko", "lo", "mr", "ms", "my", "my_nissaya", "ne",
+    "pt", "ru", "si", "ta", "te", "th", "vi", "zh"
 ]
 
 # --- Minimum SQLite version required for 'remove_diacritics 2' / 'categories' /
@@ -95,6 +95,9 @@ LANG_TOKENIZE = {
     "ta": "unicode61 categories 'L* N* Mn'",
     "si": "unicode61 categories 'L* N* Mn'",
     "be": "unicode61 categories 'L* N* Mn'",
+    "kn": "unicode61 categories 'L* N* Mn'",
+    "gu": "unicode61 categories 'L* N* Mn'",
+    "te": "unicode61 categories 'L* N* Mn'",
     "cs": "unicode61 remove_diacritics 2",
     "zh": "trigram",
     "ja": "trigram",

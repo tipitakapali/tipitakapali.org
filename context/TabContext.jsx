@@ -369,6 +369,14 @@ export const LANG_KEY_TO_CODE = {
   cs: 'cs',
   marathi: 'mr',
   mr: 'mr',
+  malay: 'ms',
+  ms: 'ms',
+  kannada: 'kn',
+  kn: 'kn',
+  gujarati: 'gu',
+  gu: 'gu',
+  telugu: 'te',
+  te: 'te',
   my_nissaya: 'my_nissaya',
   nissaya: 'my_nissaya',
   burmese_nissaya: 'my_nissaya',
@@ -398,6 +406,10 @@ export const CODE_TO_LANG_KEY = {
   fr: 'french',
   cs: 'czech',
   mr: 'marathi',
+  ms: 'malay',
+  kn: 'kannada',
+  gu: 'gujarati',
+  te: 'telugu',
 };
 
 export function normalizeLangCode(langOrDb) {

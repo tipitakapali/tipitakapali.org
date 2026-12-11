@@ -428,7 +428,7 @@ test('Task 3: Next.js routes eliminate duplicate <title>, canonical collapsing, 
 test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and valid IndexNow key + dry-run', () => {
   const publicDir = path.join(rootDir, 'public');
   const sitemapFiles = fs.readdirSync(publicDir).filter((f) => f.startsWith('sitemap') && f.endsWith('.xml')).sort();
-  assert.equal(sitemapFiles.length, 41, `Expected 41 sitemap files (sitemap.xml + 40 child sitemaps), got ${sitemapFiles.length}`);
+  assert.equal(sitemapFiles.length, 45, `Expected 45 sitemap files (sitemap.xml + 44 child sitemaps), got ${sitemapFiles.length}`);
   assert.ok(sitemapFiles.includes('sitemap.xml'));
   assert.ok(sitemapFiles.includes('sitemap-main.xml'));
   assert.ok(sitemapFiles.includes('sitemap-hi.xml'));
@@ -438,11 +438,11 @@ test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and 
   const indexXml = fs.readFileSync(path.join(publicDir, 'sitemap.xml'), 'utf8');
   assert.match(indexXml, /<sitemapindex\b/);
   const childLocs = [...indexXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(childLocs.length, 40, `Expected 40 child sitemaps in index, got ${childLocs.length}`);
+  assert.equal(childLocs.length, 44, `Expected 44 child sitemaps in index, got ${childLocs.length}`);
 
   const mainXml = fs.readFileSync(path.join(publicDir, 'sitemap-main.xml'), 'utf8');
   const mainLocs = [...mainXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(mainLocs.length, 2942, `Expected 2,942 URLs in sitemap-main.xml (6 static + /canon + 23 /canon/{lang} + 217 books + 2,695 chapters), got ${mainLocs.length}`);
+  assert.equal(mainLocs.length, 2946, `Expected 2,946 URLs in sitemap-main.xml (6 static + /canon + 27 /canon/{lang} + 217 books + 2,695 chapters), got ${mainLocs.length}`);
   assert.ok(mainLocs.includes('https://tipitakapali.org/canon'), 'sitemap-main.xml must include /canon');
   assert.ok(mainLocs.includes('https://tipitakapali.org/canon/vi'), 'sitemap-main.xml must include /canon/vi');
   for (const u of mainLocs) {
@@ -469,7 +469,7 @@ test('Task 3: Full XML Sitemap Index (40 child sitemaps), clean robots.txt, and 
   const out = execFileSync('python3', [path.join(rootDir, 'scripts', 'submit_indexnow.py'), '--only-books', '--dry-run'], {
     encoding: 'utf8',
   });
-  assert.match(out, /URLs to submit\s*:\s*8450/);
+  assert.match(out, /URLs to submit\s*:\s*9184/);
   assert.match(out, /Dry run validated successfully/);
 });
 
@@ -486,8 +486,8 @@ test('Task 4: HelpGuideContent.jsx and public/info.html document all recent feat
   const infoHtml = fs.readFileSync(path.join(rootDir, 'public', 'info.html'), 'utf8');
 
   for (const [label, html] of [['HelpGuideContent.jsx', helpHtml], ['public/info.html', infoHtml]]) {
-    assert.ok(!/24\s+(modern\s+)?(translations|languages)/i.test(html), `${label} should not say 24 modern translations (23 translations / 24 layers incl. Pali)`);
-    assert.match(html, /23 modern translations/i, `${label} should state 23 modern translations`);
+    assert.ok(!/28\s+(modern\s+)?(translations|languages)/i.test(html), `${label} should not say 28 modern translations (27 translations / 28 layers incl. Pali)`);
+    assert.match(html, /27 modern translations/i, `${label} should state 27 modern translations`);
     assert.match(html, /floating overlays/i, `${label} should mention non-shifting floating overlays`);
     assert.match(html, /Pin/i, `${label} should mention opt-in Pin`);
     assert.match(html, /empty space/i, `${label} should mention empty-space click dismissal`);

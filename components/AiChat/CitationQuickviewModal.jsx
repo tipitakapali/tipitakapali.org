@@ -32,6 +32,10 @@ const TRANS_ID_TO_CODE = {
   russian: 'ru',
   czech: 'cs',
   marathi: 'mr',
+  malay: 'ms',
+  kannada: 'kn',
+  gujarati: 'gu',
+  telugu: 'te',
 };
 
 // Localized “Translation” heading per language code (mirrors LanguageMenu descriptions)
@@ -59,6 +63,10 @@ const LANG_HEADERS = {
   ru: 'Русский перевод',
   cs: 'Český překlad',
   mr: 'मराठी अनुवाद',
+  ms: 'Terjemahan Bahasa Melayu',
+  kn: 'ಕನ್ನಡ ಅನುವಾದ',
+  gu: 'ગુજરાતી અનુવાદ',
+  te: 'తెలుగు అనువాదం',
 };
 
 // Language id → colour used by the language menu (for the heading accent)

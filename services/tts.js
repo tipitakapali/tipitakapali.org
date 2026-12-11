@@ -28,6 +28,10 @@ export const TTS_LANG_ID_TO_CODE = {
   russian: 'ru',
   czech: 'cs',
   marathi: 'mr',
+  malay: 'ms',
+  kannada: 'kn',
+  gujarati: 'gu',
+  telugu: 'te',
 };
 
 export const TTS_LANG_ID_TO_BCP47 = {
@@ -54,6 +58,10 @@ export const TTS_LANG_ID_TO_BCP47 = {
   russian: 'ru-RU',
   czech: 'cs-CZ',
   marathi: 'mr-IN',
+  malay: 'ms-MY',
+  kannada: 'kn-IN',
+  gujarati: 'gu-IN',
+  telugu: 'te-IN',
 };
 
 export const TTS_LANG_LABEL = {
@@ -80,6 +88,10 @@ export const TTS_LANG_LABEL = {
   russian: 'Русский',
   czech: 'Čeština',
   marathi: 'मराठी',
+  malay: 'Bahasa Melayu',
+  kannada: 'ಕನ್ನಡ',
+  gujarati: 'ગુજરાતી',
+  telugu: 'తెలుగు',
 };
 
 export const TTS_LANG_FLAG = {
@@ -106,6 +118,10 @@ export const TTS_LANG_FLAG = {
   russian: '🇷🇺',
   czech: '🇨🇿',
   marathi: '🇮🇳',
+  malay: '🇲🇾',
+  kannada: '🇮🇳',
+  gujarati: '🇮🇳',
+  telugu: '🇮🇳',
 };
 
 export function isTtsSupported() {

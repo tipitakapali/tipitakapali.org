@@ -6,10 +6,10 @@ Generates full VPS SSR multi-script & multi-translation XML Sitemap Index and
 high-signal AI crawler/agent files for tipitakapali.org.
 
 Generated Files:
-  1. sitemap.xml              - XML Sitemap Index referencing 40 child sitemaps:
+  1. sitemap.xml              - XML Sitemap Index referencing 44 child sitemaps:
                                 - sitemap-main.xml (site pages + 217 Roman books + 2,695 chapters)
                                 - sitemap-{script}.xml (16 Pāḷi script sitemaps: books + chapters)
-                                - sitemap-lang-{lang}.xml (23 translation language sitemaps:
+                                - sitemap-lang-{lang}.xml (27 translation language sitemaps:
                                   /translation/{lang}/{book_code} + chapters present in translation_{lang}.db)
                                 Every child sitemap stays cleanly under 50,000 URLs & 50 MB.
   2. robots.txt               - Search engine & AI crawler rules allowing /book/ and /translation/
@@ -19,7 +19,7 @@ Generated Files:
                                 (387,006 entries), Concept-Group Search, DPD, FTS5,
                                 Sentence Alignment, clean /translation/{lang}/{book} URLs, and citations.
   4. llms-full.txt            - Complete 217-book catalog (with Mūla/Aṭṭhakathā/Ṭīkā
-                                cross-links), 23 translations (/translation/{lang}/...), 17 scripts,
+                                cross-links), 27 translations (/translation/{lang}/...), 17 scripts,
                                 and full REST API reference for LLMs & research agents.
   5. site.jsonld              - Schema.org JSON-LD structured data (WebSite, Organization,
                                 DataCatalog with all 217 canonical books).
@@ -63,7 +63,7 @@ PALI_SCRIPTS = [
     {"code": "cyrl", "name": "Cyrillic", "native": "кириллица", "desc": "Cyrillic script", "lang": "pi-Cyrl"},
 ]
 
-# 23 supported modern translation languages across the Canon (+ Pāḷi = 24 total reading layers)
+# 27 supported modern translation languages across the Canon (+ Pāḷi = 28 total reading layers)
 TRANSLATION_LANGUAGES = [
     {"code": "en", "name": "English", "native": "English", "flag": "🇬🇧", "lang": "en", "desc": "English translation • 1.28M sentences"},
     {"code": "vi", "name": "Vietnamese", "native": "Tiếng Việt", "flag": "🇻🇳", "lang": "vi", "desc": "Bản dịch Tiếng Việt • 1.28M câu"},
@@ -73,12 +73,12 @@ TRANSLATION_LANGUAGES = [
     {"code": "zh", "name": "Chinese", "native": "中文", "flag": "🇨🇳", "lang": "zh", "desc": "中文翻译 • 1.27M 句"},
     {"code": "km", "name": "Khmer", "native": "ភាសាខ្មែរ", "flag": "🇰🇭", "lang": "km", "desc": "ការបកប្រែជាភាសាខ្មែរ • 1.18M ប្រយោគ"},
     {"code": "th", "name": "Thai", "native": "ไทย", "flag": "🇹🇭", "lang": "th", "desc": "ฉบับแปลภาษาไทย • 1.27M ประโยค"},
-    {"code": "lo", "name": "Lao", "native": "ລາວ", "flag": "🇱🇦", "lang": "lo", "desc": "ການແປພາສາລາວ • 328K ປະໂຫຍກ"},
+    {"code": "lo", "name": "Lao", "native": "ລາວ", "flag": "🇱🇦", "lang": "lo", "desc": "ການແປພາສາລາວ • 387K ປະໂຫຍກ"},
     {"code": "ta", "name": "Tamil", "native": "தமிழ்", "flag": "🇮🇳", "lang": "ta", "desc": "தமிழ் மொழிபெயர்ப்பு • 1.22M வாக்கியங்கள்"},
     {"code": "hi", "name": "Hindi", "native": "हिन्दी", "flag": "🇮🇳", "lang": "hi", "desc": "हिन्दी अनुवाद • 1.22M वाक्य"},
-    {"code": "mr", "name": "Marathi", "native": "मराठी", "flag": "🇮🇳", "lang": "mr", "desc": "मराठी अनुवाद • 1.20M वाक्य"},
+    {"code": "mr", "name": "Marathi", "native": "मराठी", "flag": "🇮🇳", "lang": "mr", "desc": "मराठी अनुवाद • 1.22M वाक्य"},
     {"code": "id", "name": "Indonesian", "native": "Bahasa Indonesia", "flag": "🇮🇩", "lang": "id", "desc": "Terjemahan Bahasa Indonesia • 1.22M kalimat"},
-    {"code": "cs", "name": "Czech", "native": "Čeština", "flag": "🇨🇿", "lang": "cs", "desc": "Český překlad • 1.20M vět"},
+    {"code": "cs", "name": "Czech", "native": "Čeština", "flag": "🇨🇿", "lang": "cs", "desc": "Český překlad • 1.22M vět"},
     {"code": "de", "name": "German", "native": "Deutsch", "flag": "🇩🇪", "lang": "de", "desc": "Deutsche Übersetzung • 1.28M Sätze"},
     {"code": "es", "name": "Spanish", "native": "Español", "flag": "🇪🇸", "lang": "es", "desc": "Traducción en Español • 1.27M oraciones"},
     {"code": "fr", "name": "French", "native": "Français", "flag": "🇫🇷", "lang": "fr", "desc": "Traduction en Français • 1.27M phrases"},
@@ -88,6 +88,10 @@ TRANSLATION_LANGUAGES = [
     {"code": "ko", "name": "Korean", "native": "한국어", "flag": "🇰🇷", "lang": "ko", "desc": "한국어 번역 • 1.22M 문장"},
     {"code": "ne", "name": "Nepali", "native": "नेपाली", "flag": "🇳🇵", "lang": "ne", "desc": "नेपाली अनुवाद • 1.22M वाक्य"},
     {"code": "be", "name": "Bengali", "native": "বাংলা", "flag": "🇧🇩", "lang": "bn", "desc": "বাংলা অনুবাদ • 1.27M বাক্য"},
+    {"code": "ms", "name": "Malay", "native": "Bahasa Melayu", "flag": "🇲🇾", "lang": "ms", "desc": "Terjemahan Bahasa Melayu • 1.22M ayat"},
+    {"code": "kn", "name": "Kannada", "native": "ಕನ್ನಡ", "flag": "🇮🇳", "lang": "kn", "desc": "ಕನ್ನಡ ಅನುವಾದ • 1.03M ವಾಕ್ಯಗಳು"},
+    {"code": "gu", "name": "Gujarati", "native": "ગુજરાતી", "flag": "🇮🇳", "lang": "gu", "desc": "ગુજરાતી અનુવાદ • 849K વાક્યો"},
+    {"code": "te", "name": "Telugu", "native": "తెలుగు", "flag": "🇮🇳", "lang": "te", "desc": "తెలుగు అనువాదం • 1.22M వాక్యాలు"},
 ]
 
 QUICK_CITATION_MAP = """| Collection | Mūla `book_code` | Aṭṭhakathā | Ṭīkā | Scope |
@@ -262,9 +266,9 @@ def generate_all_sitemaps(books, chapters, site_url, db_dir=None, static_only=Fa
     """
     Generate the XML Sitemap Index and child sitemaps:
       - sitemap.xml               : XML Sitemap Index referencing child sitemaps
-      - sitemap-main.xml          : 6 site pages + /canon + 23 /canon/{lang} + 217 Roman books (+ 2,695 chapters when not static_only)
+      - sitemap-main.xml          : 6 site pages + /canon + 27 /canon/{lang} + 217 Roman books (+ 2,695 chapters when not static_only)
       - sitemap-{script}.xml      : 16 Pāḷi script sitemaps (/book/{script}.{code} + chapters)
-      - sitemap-lang-{lang}.xml   : 23 translation sitemaps (/translation/{lang}/{code} + present chapters)
+      - sitemap-lang-{lang}.xml   : 27 translation sitemaps (/translation/{lang}/{code} + present chapters)
     When static_only=True, only pre-rendered self-canonical URLs (247 URLs) are emitted.
     """
     site_url = site_url.rstrip('/')
@@ -282,7 +286,7 @@ def generate_all_sitemaps(books, chapters, site_url, db_dir=None, static_only=Fa
     child_order = []
     child_lastmods = []
 
-    # 1. sitemap-main.xml (6 site pages + /canon + 23 /canon/{lang} + 217 Roman books + 2,695 Roman chapters)
+    # 1. sitemap-main.xml (6 site pages + /canon + 27 /canon/{lang} + 217 Roman books + 2,695 Roman chapters)
     main_entries = [
         (f"{site_url}/", "weekly", "1.0"),
         (f"{site_url}/canon", "weekly", "0.95"),
@@ -324,7 +328,7 @@ def generate_all_sitemaps(books, chapters, site_url, db_dir=None, static_only=Fa
             child_order.append(fname)
             child_lastmods.append(pali_lastmod)
 
-        # 3. sitemap-lang-{lang}.xml (23 modern translations: /translation/{lang}/{code} + chapters present in DB)
+        # 3. sitemap-lang-{lang}.xml (27 modern translations: /translation/{lang}/{code} + chapters present in DB)
         for t in TRANSLATION_LANGUAGES:
             lang_code = t['code']
             lang_db = (Path(db_dir) / f"translation_{lang_code}.db") if db_dir else None
@@ -660,7 +664,7 @@ def generate_llms_full_txt(site_url, books, catalog, bold_def_count=387006):
         f"- Static Translation Sentences: `GET {site_url}/api/book/{{book_code}}/translation/{{lang}}.sentences.json`",
         f"- Live Chapter Translation Sentences: `GET {api_url}/api/book/{{book_code}}/chapter/{{0_based_ch}}/translation?lang={{lang}}&sentences=1`",
         "",
-        "### 5. Full-Text Search (FTS5 across Pāḷi & 23 Translations)",
+        "### 5. Full-Text Search (FTS5 across Pāḷi & 27 Translations)",
         f"- Endpoint: `GET {api_url}/api/search?q={{query}}&l={{pali|en|vi|...}}&pitaka={{all|vinaya|sutta|abhidhamma|anna}}&mat={{all|mula|attha|tika}}&distance={{1|5|0}}&sort={{canonical|relevance|bm25}}&limit=50`",
         f"- Example: `GET {api_url}/api/search?q=anatta&pitaka=sutta&mat=mula&limit=20`",
         "- Description: Ultra-fast FTS5 across 520,000+ paragraphs plus per-language translation FTS5 indexes. CORS `*`, `Cache-Control: public, max-age=86400`.",
@@ -848,11 +852,11 @@ def main():
 
     print(f"[*] Loaded {len(books)} books, {len(chapters)} chapters, and {bold_def_count:,} bold definitions.")
 
-    # 1. Generate XML Sitemap Index + child sitemaps (40 for VPS SSR, or sitemap-main.xml when --static-only)
+    # 1. Generate XML Sitemap Index + child sitemaps (44 for VPS SSR, or sitemap-main.xml when --static-only)
     if args.static_only:
         print("[*] Generating static-only XML Sitemap Index (247 pre-rendered self-canonical URLs)...")
     else:
-        print("[*] Generating XML Sitemap Index + 40 child sitemaps (17 Pāḷi scripts + 23 translations)...")
+        print("[*] Generating XML Sitemap Index + 44 child sitemaps (17 Pāḷi scripts + 27 translations)...")
     sitemaps = generate_all_sitemaps(
         books,
         chapters,

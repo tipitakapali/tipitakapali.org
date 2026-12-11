@@ -32,6 +32,10 @@ const LANG_MAP = {
   french: 'fr',
   czech: 'cs',
   marathi: 'mr',
+  malay: 'ms',
+  kannada: 'kn',
+  gujarati: 'gu',
+  telugu: 'te',
   my_nissaya: 'my_nissaya',
 };
 

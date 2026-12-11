@@ -27,6 +27,10 @@ const DEFAULT_TRANSLATION_ORDER = [
   'korean',
   'nepali',
   'bengali',
+  'malay',
+  'kannada',
+  'gujarati',
+  'telugu',
 ];
 
 const SETTINGS_STORAGE_KEY = 'tipitaka_advanced_settings_v7';
@@ -135,6 +139,10 @@ const DEFAULT_SETTINGS = {
     russian: false,
     czech: false,
     marathi: false,
+    malay: false,
+    kannada: false,
+    gujarati: false,
+    telugu: false,
     my_nissaya: false,
   },
   translationOrder: [...DEFAULT_TRANSLATION_ORDER],
@@ -537,6 +545,10 @@ const TRANSLATION_CODE_TO_KEY = {
   ru: 'russian',
   cs: 'czech',
   mr: 'marathi',
+  ms: 'malay',
+  kn: 'kannada',
+  gu: 'gujarati',
+  te: 'telugu',
 };
 
 function formatThemeCssColor(val) {

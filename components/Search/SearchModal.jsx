@@ -34,6 +34,14 @@ export const LANG_KEY_TO_CODE = {
   cs: 'cs',
   marathi: 'mr',
   mr: 'mr',
+  malay: 'ms',
+  ms: 'ms',
+  kannada: 'kn',
+  kn: 'kn',
+  gujarati: 'gu',
+  gu: 'gu',
+  telugu: 'te',
+  te: 'te',
   my_nissaya: 'my_nissaya',
   nissaya: 'my_nissaya',
 };
@@ -62,6 +70,10 @@ export const CODE_TO_LANG_KEY = {
   fr: 'french',
   cs: 'czech',
   mr: 'marathi',
+  ms: 'malay',
+  kn: 'kannada',
+  gu: 'gujarati',
+  te: 'telugu',
 };
 
 export function normalizeLangCode(langOrDb) {
@@ -161,6 +173,10 @@ const DEFAULT_FTS_DATABASES = [
   { id: 'fts_translation_be.db', key: 'be', label: 'বাংলা', flag: '🇧🇩' },
   { id: 'fts_translation_cs.db', key: 'cs', label: 'Čeština', flag: '🇨🇿' },
   { id: 'fts_translation_mr.db', key: 'mr', label: 'मराठी', flag: '🇮🇳' },
+  { id: 'fts_translation_ms.db', key: 'ms', label: 'Bahasa Melayu', flag: '🇲🇾' },
+  { id: 'fts_translation_kn.db', key: 'kn', label: 'ಕನ್ನಡ', flag: '🇮🇳' },
+  { id: 'fts_translation_gu.db', key: 'gu', label: 'ગુજરાતી', flag: '🇮🇳' },
+  { id: 'fts_translation_te.db', key: 'te', label: 'తెలుగు', flag: '🇮🇳' },
 ];
 
 export function resolveDbFromLangParam(param, databases = DEFAULT_FTS_DATABASES) {

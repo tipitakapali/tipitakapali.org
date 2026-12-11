@@ -135,6 +135,10 @@ class TipitakaWebApi {
     'russian': 'ru',
     'czech': 'cs',
     'marathi': 'mr',
+    'malay': 'ms',
+    'kannada': 'kn',
+    'gujarati': 'gu',
+    'telugu': 'te',
     'my_nissaya': 'my_nissaya',
     'nissaya': 'my_nissaya',
   };

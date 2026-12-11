@@ -63,7 +63,7 @@ test('POPULAR_BOOKS, BOOK_SEARCH_NAMES, and all 23 LOCALIZED_CANON_HUBS match ca
     mainHub.title.length >= 42 && mainHub.title.length <= 63,
     `Main /canon title out of optimal SERP bounds (${mainHub.title.length}): ${mainHub.title}`
   );
-  assert.equal(seoMod.TRANSLATION_LANGS.length, 23);
+  assert.equal(seoMod.TRANSLATION_LANGS.length, 27);
   for (const lang of seoMod.TRANSLATION_LANGS) {
     const hub = canonDir.LOCALIZED_CANON_HUBS[lang.code];
     assert.ok(hub, `Missing LOCALIZED_CANON_HUBS entry for ${lang.code}`);
@@ -124,7 +124,7 @@ test('WelcomeView renders crawlable /canon, /book/*, and /canon/{lang} links on 
     '../../services/transliterate': transliterate,
     '../../services/canonDirectory': canonDir,
     '../../services/seoMetadata': seoMod,
-    '../LanguageMenu': { AVAILABLE_TRANSLATION_COUNT: 23 },
+    '../LanguageMenu': { AVAILABLE_TRANSLATION_COUNT: 27 },
   }).default;
 
   const prevOffline = process.env.NEXT_PUBLIC_OFFLINE_APP;
@@ -190,7 +190,7 @@ test('CanonDirectoryView renders semantic HTML for /canon (217 books), /canon/vi
   assert.match(viHtml, /href="\/translation\/vi\/s0502m\.mul"/);
 
   const loCodes = await getTranslatedBookCodes('lo');
-  assert.ok(loCodes instanceof Set && loCodes.size === 62, `Expected 62 Lao books, got ${loCodes?.size}`);
+  assert.ok(loCodes instanceof Set && loCodes.size === 73, `Expected 73 Lao books, got ${loCodes?.size}`);
   const loHtml = renderToStaticMarkup(
     React.createElement(CanonDirectoryView, {
       books,
@@ -199,8 +199,8 @@ test('CanonDirectoryView renders semantic HTML for /canon (217 books), /canon/vi
       translatedBookCodes: loCodes,
     })
   );
-  assert.match(loHtml, /62 Books/);
-  assert.ok(!loHtml.includes('/translation/lo/s0101a.att'), 'Partial Lao hub must not list untranslated books');
+  assert.match(loHtml, /73 Books/);
+  assert.ok(!loHtml.includes('/translation/lo/abh01a.att'), 'Partial Lao hub must not list untranslated books');
 });
 
 test('getSsrChapterContent serves real Pali during web static export (STATIC_EXPORT=true) and skips only for NEXT_PUBLIC_OFFLINE_APP=true', async () => {
@@ -268,7 +268,7 @@ conn.close()
 sm = generate_all_sitemaps(books, chapters, 'https://tipitakapali.org', db_dir=p['db_dir'], static_only=True)
 assert set(sm.keys()) == {'sitemap.xml', 'sitemap-main.xml'}
 locs = re.findall(r'<loc>([^<]+)</loc>', sm['sitemap-main.xml'])
-assert len(locs) == 247, f'Expected 247 static-only URLs, got {len(locs)}'
+assert len(locs) == 251, f'Expected 251 static-only URLs, got {len(locs)}'
 assert 'https://tipitakapali.org/canon' in locs
 assert 'https://tipitakapali.org/canon/vi' in locs
 print('OK', len(locs))
@@ -276,7 +276,7 @@ print('OK', len(locs))
     ],
     { cwd: rootDir, encoding: 'utf8' }
   );
-  assert.match(staticCheck, /OK 247/);
+  assert.match(staticCheck, /OK 251/);
 });
 
 test('SsrBookArticle renders Connected Canonical Layers (Mula/Atthakatha/Tika) and falls back safely for partial translations', () => {

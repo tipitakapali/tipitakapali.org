@@ -161,7 +161,7 @@ export default function HelpGuideContent({ showTabBar = true }) {
                 <span>17 Pāḷi Scripts &amp; 23 Translations</span>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Live transliteration across 17 scripts (Roman, Myanmar, Sinhala, Devanagari, Thai, Khmer, Lao, Brahmi, Tibetan, Cyrillic, etc.) plus 23 modern translations (24 layers including Pāḷi).
+                Live transliteration across 17 scripts (Roman, Myanmar, Sinhala, Devanagari, Thai, Khmer, Lao, Brahmi, Tibetan, Cyrillic, etc.) plus 27 modern translations (28 layers including Pāḷi).
               </p>
             </div>
           </div>
@@ -306,7 +306,7 @@ export default function HelpGuideContent({ showTabBar = true }) {
             </h3>
           </div>
           <p className="text-[12px] text-[var(--text-secondary)]">
-            Study the Canon alongside <strong>23 modern translations</strong> (<strong>24 reading layers including Pāḷi</strong>) with sentence-aligned parallel modes, custom colors, and a clean two-zone Language Menu.
+            Study the Canon alongside <strong>27 modern translations</strong> (<strong>28 reading layers including Pāḷi</strong>) with sentence-aligned parallel modes, custom colors, and a clean two-zone Language Menu.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11.5px]">
@@ -379,7 +379,7 @@ export default function HelpGuideContent({ showTabBar = true }) {
             </h3>
           </div>
           <p className="text-[12px] text-[var(--text-secondary)]">
-            Search instantaneously across all <strong>217 books</strong> and <strong>520,000+ canonical paragraphs</strong> in Pāḷi or across the <strong>23 modern translations</strong>, powered by a dedicated SQLite FTS5 prefix engine.
+            Search instantaneously across all <strong>217 books</strong> and <strong>520,000+ canonical paragraphs</strong> in Pāḷi or across the <strong>27 modern translations</strong>, powered by a dedicated SQLite FTS5 prefix engine.
           </p>
 
           {/* Search Controls Breakdown */}

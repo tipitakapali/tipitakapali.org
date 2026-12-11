@@ -1006,7 +1006,7 @@ function heuristicQueryUnderstanding(userQuery, conversationHistory = [], dbTipi
   const trimmed = (userQuery || '').trim();
   const lang = detectLanguage(trimmed);
   const SUPPORTED_TRANS_LANGS = new Set([
-    'en', 'vi', 'my', 'si', 'zh', 'km', 'th', 'lo', 'ta', 'hi', 'mr',
+    'en', 'vi', 'my', 'si', 'zh', 'km', 'th', 'lo', 'ta', 'hi', 'mr', 'ms', 'kn', 'gu', 'te',
     'id', 'cs', 'de', 'es', 'fr', 'ja', 'pt', 'ru', 'ko', 'ne', 'be',
   ]);
   const transLangs = ['en'];
@@ -1496,7 +1496,7 @@ Dissect this prompt into main concept groups with Pāḷi terms/stems and Englis
 
 function enrichUnderstandingResult(parsed, originalQuery, dbTipitaka = null) {
   const SUPPORTED_TRANS_LANGS = new Set([
-    'en', 'vi', 'my', 'si', 'zh', 'km', 'th', 'lo', 'ta', 'hi', 'mr',
+    'en', 'vi', 'my', 'si', 'zh', 'km', 'th', 'lo', 'ta', 'hi', 'mr', 'ms', 'kn', 'gu', 'te',
     'id', 'cs', 'de', 'es', 'fr', 'ja', 'pt', 'ru', 'ko', 'ne', 'be',
   ]);
   const lang = parsed.detected_language || detectLanguage(originalQuery);

@@ -136,7 +136,7 @@ function buildHomeMarkdown() {
 function buildInfoMarkdown() {
   const title = 'About & User Guide — Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi | TipitakaPali.org';
   const description =
-    'Guide to TipitakaPali.org: 217-book Pāḷi Canon, parallel columns, 23 modern translations, 387K+ bold definitions, DPD dictionary, 17 scripts, and Ani AI.';
+    'Guide to TipitakaPali.org: 217-book Pāḷi Canon, parallel columns, 27 modern translations, 387K+ bold definitions, DPD dictionary, 17 scripts, and Ani AI.';
   const url = `${SITE_URL}/info`;
   const frontmatter = formatYamlFrontmatter({
     title,
@@ -165,7 +165,7 @@ ${description}
 - **2,695+** Chapters
 - **520,000+** Paragraphs & **1.2M+** Aligned Pāḷi Sentences
 - **387,006** Pre-Indexed Canonical Bold Definitions
-- **23** Modern Translations (24 Reading Layers including Pāḷi)
+- **27** Modern Translations (28 Reading Layers including Pāḷi)
 - **17** Pāḷi Writing Scripts (Roman IAST + 16 Asian Brahmic/Cyrillic Scripts)
 
 ## Overview
@@ -173,8 +173,8 @@ ${description}
 
 ## Key Features
 - **Reading, Parallel Columns & Floating Panels**: Non-shifting floating overlays with opt-in Pin for the Navigation Tree and Dictionary panel; multi-column parallel reading (\`Columns | Tabs | Single\`) with \`Sync\` scrolling across Mūla, Aṭṭhakathā, and Ṭīkā; live per-column section titles; and Read Aloud (TTS).
-- **Two-Zone Language Menu & 23 Modern Translations**: Study original Pāḷi alongside English, Vietnamese, Myanmar, Myanmar Nissaya, Sinhala, Chinese, Khmer, Thai, Lao, Tamil, Hindi, Marathi, Indonesian, Czech, German, Spanish, French, Japanese, Portuguese, Russian, Korean, Nepali, and Bengali.
-- **Full-Text Search (FTS5)**: Instant prefix and proximity (\`NEAR\`) search across all 217 books in Pāḷi or any of the 23 translation databases.
+- **Two-Zone Language Menu & 27 Modern Translations**: Study original Pāḷi alongside English, Vietnamese, Myanmar, Myanmar Nissaya, Sinhala, Chinese, Khmer, Thai, Lao, Tamil, Hindi, Marathi, Malay, Kannada, Gujarati, Telugu, Indonesian, Czech, German, Spanish, French, Japanese, Portuguese, Russian, Korean, Nepali, and Bengali.
+- **Full-Text Search (FTS5)**: Instant prefix and proximity (\`NEAR\`) search across all 217 books in Pāḷi or any of the 27 translation databases.
 - **Dictionaries & 387K+ Pre-Indexed Bold Definitions**: Click any Pāḷi or translation word for Digital Pāḷi Dictionary (DPD 90,000+ entries), 387,006 canonical bold headword definitions, compound splitter, PTS PED, Pāḷi–Myanmar Abhidhān, Pāḷi–Sinhala, and Sanskrit lexicons.
 - **MAT Cross-Navigation & Linked Definition Previews**: Jump or open connected Mūla, Aṭṭhakathā, and Ṭīkā passages side by side and inspect inline Linked Definition Popup Previews.
 - **Ani (AI Nissaya) Assistant**: Concept-Group decomposition, 387K+ bold definitions grounding, verifiable \`[book:cX:pY-LZ]\` citations, and Zero-Key-Escape privacy.
@@ -242,7 +242,7 @@ ${scriptRows}
 function buildDownloadMarkdown() {
   const title = 'Download Tipiṭaka Pāḷi Offline Apps (Android, iPhone, Windows, macOS) | TipitakaPali.org';
   const description =
-    'Download official Tipiṭaka Pāḷi offline apps for Android, iPhone & iPad, Windows, and macOS: 217 CST books, DPD dictionary, 23 translations & 17 scripts.';
+    'Download official Tipiṭaka Pāḷi offline apps for Android, iPhone & iPad, Windows, and macOS: 217 CST books, DPD dictionary, 27 translations & 17 scripts.';
   const url = `${SITE_URL}/download`;
   const frontmatter = formatYamlFrontmatter({
     title,
@@ -308,7 +308,7 @@ ${description}
 - Complete 217-book Chaṭṭha Saṅgāyana Tipiṭaka (Mūla, Aṭṭhakathā, Ṭīkā & Añña) bundled locally.
 - Digital Pāḷi Dictionary (DPD 90,000+ entries), 387,006 pre-indexed bold definitions, and 5 classical lexicons.
 - Fast local SQLite FTS5 search across 520,000+ paragraphs and 17 Pāḷi scripts.
-- Modular offline downloads for 23 modern translations inside the app's Languages menu.
+- Modular offline downloads for 27 modern translations inside the app's Languages menu.
 
 ## Additional Links
 - [Web Reader](${SITE_URL}/)

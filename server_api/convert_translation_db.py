@@ -16,6 +16,7 @@ import os
 import sys
 import time
 import json
+import zlib
 import sqlite3
 import argparse
 from pathlib import Path
@@ -45,6 +46,10 @@ LANG_META = {
     'fr': {'id': 'french', 'name': 'French', 'native': 'Français', 'flag': '🇫🇷'},
     'cs': {'id': 'czech', 'name': 'Czech', 'native': 'Čeština', 'flag': '🇨🇿'},
     'mr': {'id': 'marathi', 'name': 'Marathi', 'native': 'मराठी', 'flag': '🇮🇳'},
+    'ms': {'id': 'malay', 'name': 'Malay', 'native': 'Bahasa Melayu', 'flag': '🇲🇾'},
+    'kn': {'id': 'kannada', 'name': 'Kannada', 'native': 'ಕನ್ನಡ', 'flag': '🇮🇳'},
+    'gu': {'id': 'gujarati', 'name': 'Gujarati', 'native': 'ગુજરાતી', 'flag': '🇮🇳'},
+    'te': {'id': 'telugu', 'name': 'Telugu', 'native': 'తెలుగు', 'flag': '🇮🇳'},
 }
 
 
@@ -122,35 +127,19 @@ def init_target_database(db_path):
     conn.execute('PRAGMA cache_size = -65536')
 
     conn.execute('''
-    CREATE TABLE paragraph_translations (
+    CREATE TABLE chapter_trans_pack (
         book_code TEXT NOT NULL,
         chapter_index INTEGER NOT NULL,
-        para_index INTEGER NOT NULL,
-        guid TEXT,
-        para_num TEXT,
-        translation TEXT NOT NULL,
-        sentence_count INTEGER NOT NULL DEFAULT 1,
-        sentences_json TEXT,
-        PRIMARY KEY (book_code, chapter_index, para_index)
-    )
-    ''')
-
-    conn.execute('''
-    CREATE TABLE sentence_translations (
-        book_code TEXT NOT NULL,
-        chapter_index INTEGER NOT NULL,
-        para_index INTEGER NOT NULL,
-        line_id INTEGER NOT NULL,
-        translation TEXT NOT NULL,
-        PRIMARY KEY (book_code, chapter_index, para_index, line_id)
-    )
+        data_z BLOB NOT NULL,
+        PRIMARY KEY (book_code, chapter_index)
+    ) WITHOUT ROWID
     ''')
 
     conn.execute('''
     CREATE TABLE translation_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
-    )
+    ) WITHOUT ROWID
     ''')
 
     return conn
@@ -220,7 +209,7 @@ def convert_language(lang_code, src_db_path, epi_ref_path, tipi_db_path, out_db_
     print(f"[{lang_code}] Converting {src_db_path} -> {out_db_path}...")
     out_conn = init_target_database(tmp_db_path)
 
-    src_conn = sqlite3.connect(f"file:{os.path.abspath(src_db_path)}?mode=ro", uri=True)
+    src_conn = sqlite3.connect(f"file:{os.path.abspath(src_db_path)}?immutable=1", uri=True)
     src_conn.execute('PRAGMA query_only = 1')
     src_conn.execute('PRAGMA cache_size = -65536')
     src_cur = src_conn.cursor()
@@ -251,8 +240,7 @@ def convert_language(lang_code, src_db_path, epi_ref_path, tipi_db_path, out_db_
         '''
     src_cur.execute(query)
 
-    pt_batch = []
-    st_batch = []
+    chapter_packs = {}
     current_key = None
     # For nissaya: line_id -> (formatted_text, pairs, is_primary)
     # For standard: line_id -> (text, None, True)
@@ -277,24 +265,17 @@ def convert_language(lang_code, src_db_path, epi_ref_path, tipi_db_path, out_db_
             return
         info = canon_lookup.get((bcode, pindex))
         if info:
-            cidx, guid, pnum = info
+            cidx, _guid, pnum = info
         else:
             cidx = book_max_chap.get(bcode, 0)
-            guid = f'{bcode}:p{pindex}'
             pnum = None
 
         sorted_lines = sorted(current_lines.items(), key=lambda x: x[0])
         total_sentences += len(sorted_lines)
 
         trans_text = ' '.join(t for _, (t, _, _) in sorted_lines)
-        if is_nissaya:
-            s_json = json.dumps([{'line_id': lid, 'translation': t, 'pairs': p} for lid, (t, p, _) in sorted_lines], ensure_ascii=False)
-        else:
-            s_json = json.dumps([{'line_id': lid, 'translation': t} for lid, (t, _, _) in sorted_lines], ensure_ascii=False)
-
-        pt_batch.append((bcode, cidx, pindex, guid, pnum, trans_text, len(sorted_lines), s_json))
-        for lid, (t, _, _) in sorted_lines:
-            st_batch.append((bcode, cidx, pindex, lid, t))
+        sents_arr = [[lid, t] for lid, (t, _, _) in sorted_lines]
+        chapter_packs.setdefault((bcode, cidx), []).append([pindex, pnum, trans_text, sents_arr])
         total_paras += 1
 
     try:
@@ -334,26 +315,20 @@ def convert_language(lang_code, src_db_path, epi_ref_path, tipi_db_path, out_db_
             else:
                 current_lines[lid] = (raw_text, None, True)
 
-            if len(pt_batch) >= 10000:
-                out_conn.executemany('INSERT OR REPLACE INTO paragraph_translations VALUES (?,?,?,?,?,?,?,?)', pt_batch)
-                out_conn.executemany('INSERT OR REPLACE INTO sentence_translations VALUES (?,?,?,?,?)', st_batch)
-                out_conn.commit()
-                pt_batch = []
-                st_batch = []
-
         flush_para()
-        if pt_batch:
-            out_conn.executemany('INSERT OR REPLACE INTO paragraph_translations VALUES (?,?,?,?,?,?,?,?)', pt_batch)
-            out_conn.executemany('INSERT OR REPLACE INTO sentence_translations VALUES (?,?,?,?,?)', st_batch)
-            out_conn.commit()
-
         src_conn.close()
 
-        # Index creation
-        out_conn.execute('CREATE INDEX IF NOT EXISTS idx_pt_book_chap ON paragraph_translations (book_code, chapter_index)')
-        out_conn.execute('CREATE INDEX IF NOT EXISTS idx_pt_book_para ON paragraph_translations (book_code, para_index)')
-        out_conn.execute('CREATE INDEX IF NOT EXISTS idx_pt_guid ON paragraph_translations (guid)')
-        out_conn.execute('CREATE INDEX IF NOT EXISTS idx_st_book_chap ON sentence_translations (book_code, chapter_index)')
+        pack_rows = []
+        for (bcode, cidx), rows in sorted(chapter_packs.items()):
+            rows.sort(key=lambda r: r[0])
+            blob = zlib.compress(
+                json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode('utf-8'),
+                9,
+            )
+            pack_rows.append((bcode, cidx, blob))
+
+        out_conn.executemany('INSERT OR REPLACE INTO chapter_trans_pack VALUES (?,?,?)', pack_rows)
+        out_conn.commit()
         out_conn.execute('ANALYZE')
 
         # Metadata
@@ -364,9 +339,13 @@ def convert_language(lang_code, src_db_path, epi_ref_path, tipi_db_path, out_db_
             ('name', meta['name']),
             ('native_name', meta['native']),
             ('flag', meta['flag']),
+            ('schema_version', '2'),
             ('total_sentences', str(total_sentences)),
             ('total_paragraphs', str(total_paras)),
             ('total_books', str(len(distinct_books))),
+            ('v2_chapter_packs', str(len(pack_rows))),
+            ('v2_paragraphs', str(total_paras)),
+            ('v2_sentences', str(total_sentences)),
             ('source_db_mtime', str(int(os.path.getmtime(src_db_path)))),
             ('converted_at', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())),
         ]

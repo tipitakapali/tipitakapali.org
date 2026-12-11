@@ -151,6 +151,30 @@
     <priority>0.9</priority>
   </url>
   <url>
+    <loc>https://tipitakapali.org/canon/ms</loc>
+    <lastmod>2026-11-16T11:21:50Z</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://tipitakapali.org/canon/kn</loc>
+    <lastmod>2026-11-16T11:21:50Z</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://tipitakapali.org/canon/gu</loc>
+    <lastmod>2026-11-16T11:21:50Z</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://tipitakapali.org/canon/te</loc>
+    <lastmod>2026-11-16T11:21:50Z</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>https://tipitakapali.org/info</loc>
     <lastmod>2026-11-16T11:21:50Z</lastmod>
     <changefreq>monthly</changefreq>

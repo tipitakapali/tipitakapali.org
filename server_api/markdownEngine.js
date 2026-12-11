@@ -200,6 +200,38 @@ const TRANSLATION_LANGS = [
     hreflang: "mr",
     ogLocale: "mr_IN",
   },
+  {
+    code: "ms",
+    name: "Malay",
+    native: "Bahasa Melayu",
+    bcp47: "ms",
+    hreflang: "ms",
+    ogLocale: "ms_MY",
+  },
+  {
+    code: "kn",
+    name: "Kannada",
+    native: "ಕನ್ನಡ",
+    bcp47: "kn",
+    hreflang: "kn",
+    ogLocale: "kn_IN",
+  },
+  {
+    code: "gu",
+    name: "Gujarati",
+    native: "ગુજરાતી",
+    bcp47: "gu",
+    hreflang: "gu",
+    ogLocale: "gu_IN",
+  },
+  {
+    code: "te",
+    name: "Telugu",
+    native: "తెలుగు",
+    bcp47: "te",
+    hreflang: "te",
+    ogLocale: "te_IN",
+  },
 ];
 
 const PALI_SCRIPT_LIST = [

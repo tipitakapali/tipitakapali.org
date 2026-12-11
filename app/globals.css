@@ -1286,6 +1286,26 @@ body.hide-trans-borders .reader-trans-block {
   border-left-color: color-mix(in srgb, #ea580c 30%, transparent); /* Deep Orange */
 }
 
+.reader-trans-block[data-trans-lang="ms"],
+.reader-trans-block[data-trans-lang="malay"] {
+  border-left-color: color-mix(in srgb, #0f766e 30%, transparent); /* Deep Teal */
+}
+
+.reader-trans-block[data-trans-lang="kn"],
+.reader-trans-block[data-trans-lang="kannada"] {
+  border-left-color: color-mix(in srgb, #a16207 30%, transparent); /* Ochre Gold */
+}
+
+.reader-trans-block[data-trans-lang="gu"],
+.reader-trans-block[data-trans-lang="gujarati"] {
+  border-left-color: color-mix(in srgb, #be123c 30%, transparent); /* Crimson Rose */
+}
+
+.reader-trans-block[data-trans-lang="te"],
+.reader-trans-block[data-trans-lang="telugu"] {
+  border-left-color: color-mix(in srgb, #1d4ed8 30%, transparent); /* Cobalt Blue */
+}
+
 .reader-trans-block[data-trans-lang="pali"],
 .reader-trans-block.reader-pali-trans-block {
   border-left-color: color-mix(in srgb, var(--accent) 30%, transparent); /* Original Pali Accent */

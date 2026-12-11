@@ -4,7 +4,7 @@ import { prefersMarkdownAccept } from './services/ssrMarkdown';
 
 const VALID_TRANSLATION_LANGS = new Set([
   'en', 'vi', 'my', 'my_nissaya', 'si', 'zh', 'th', 'km', 'lo', 'ta', 'hi',
-  'id', 'es', 'fr', 'de', 'ja', 'pt', 'ru', 'ko', 'ne', 'be', 'cs', 'mr',
+  'id', 'es', 'fr', 'de', 'ja', 'pt', 'ru', 'ko', 'ne', 'be', 'cs', 'mr', 'ms', 'kn', 'gu', 'te',
 ]);
 
 const QUERY_LANG_ALIASES = {
@@ -35,6 +35,11 @@ const QUERY_LANG_ALIASES = {
   russian: 'ru',
   czech: 'cs',
   marathi: 'mr',
+  malay: 'ms',
+  melayu: 'ms',
+  kannada: 'kn',
+  gujarati: 'gu',
+  telugu: 'te',
   my_nissaya: 'my_nissaya',
   nissaya: 'my_nissaya',
   burmese_nissaya: 'my_nissaya',

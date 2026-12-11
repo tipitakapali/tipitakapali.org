@@ -145,7 +145,7 @@ export default function CanonDirectoryView({
               {filteredBooks.length} {filteredBooks.length === 1 ? 'Book' : 'Books'}
             </span>
             <span className="canon-stat-pill">17 Pāḷi Scripts</span>
-            <span className="canon-stat-pill">23 Modern Translations</span>
+            <span className="canon-stat-pill">27 Modern Translations</span>
             <span className="canon-stat-pill">DPD + 387K+ Bold Definitions</span>
           </div>
         </section>

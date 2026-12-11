@@ -1,7 +1,7 @@
 # Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Complete AI Research Reference, 217-Book Catalog & API Docs
 > Website: https://tipitakapali.org
 > Direct AI & Search API (CORS *, no auth): https://api.tipitakapali.org
-> Corpus: 217 canonical books (Mūla, Aṭṭhakathā, Ṭīkā, Añña) • 520,000+ paragraphs • 1.2M aligned Pāḷi sentences • 387,006 pre-indexed canonical bold definitions • 23 modern translations • 17 Pāḷi scripts.
+> Corpus: 217 canonical books (Mūla, Aṭṭhakathā, Ṭīkā, Añña) • 520,000+ paragraphs • 1.2M aligned Pāḷi sentences • 387,006 pre-indexed canonical bold definitions • 27 modern translations • 17 Pāḷi scripts.
 
 ## Recommended AI Agent Workflow for Maximum Accuracy & Citation Grounding
 1. **For term / doctrinal / Vinaya / Abhidhamma definitions:** Call `GET https://api.tipitakapali.org/api/ai/bold_definitions?w={term}&langs=en&limit=8` (queries 387,006 pre-indexed commentarial & canonical bold glosses with `*ti attho*`, `*nāma*`, `*vuccati*` ranking and exact `[book:cX:pY-LZ]` citations) in parallel with `GET https://api.tipitakapali.org/api/dict/lookup?w={term}&dict=dpd` (DPD grammar, roots & compound splitter).
@@ -63,7 +63,7 @@
 - Static Translation Sentences: `GET https://tipitakapali.org/api/book/{book_code}/translation/{lang}.sentences.json`
 - Live Chapter Translation Sentences: `GET https://api.tipitakapali.org/api/book/{book_code}/chapter/{0_based_ch}/translation?lang={lang}&sentences=1`
 
-### 5. Full-Text Search (FTS5 across Pāḷi & 23 Translations)
+### 5. Full-Text Search (FTS5 across Pāḷi & 27 Translations)
 - Endpoint: `GET https://api.tipitakapali.org/api/search?q={query}&l={pali|en|vi|...}&pitaka={all|vinaya|sutta|abhidhamma|anna}&mat={all|mula|attha|tika}&distance={1|5|0}&sort={canonical|relevance|bm25}&limit=50`
 - Example: `GET https://api.tipitakapali.org/api/search?q=anatta&pitaka=sutta&mat=mula&limit=20`
 - Description: Ultra-fast FTS5 across 520,000+ paragraphs plus per-language translation FTS5 indexes. CORS `*`, `Cache-Control: public, max-age=86400`.
@@ -92,7 +92,7 @@
 - Official Offline Apps (Android, iOS, Windows, macOS): `https://tipitakapali.org/download`
 - Offline-Capable Pāḷi Script Converter (17 scripts): `https://tipitakapali.org/pali-script-converter`
 
-## Multilingual Translation Deep-Linking Guide (23 Languages)
+## Multilingual Translation Deep-Linking Guide (27 Languages)
 Every canonical book and chapter has a dedicated, self-canonical SSR translation URL at `/translation/{lang_code}/{book_code}` and `/translation/{lang_code}/{book_code}/{1_based_chapter}` (legacy `?l={lang_code}` query links remain supported and canonicalize cleanly to `/translation/{lang_code}/...`):
 
 | Language Code | Language Name | Native | Flag | Coverage / Sentences | Canonical Translation Book URL | Sample Chapter URL |
@@ -105,12 +105,12 @@ Every canonical book and chapter has a dedicated, self-canonical SSR translation
 | `zh` | Chinese | 中文 | 🇨🇳 | 中文翻译 • 1.27M 句 | `https://tipitakapali.org/translation/zh/s0101m.mul` | `https://tipitakapali.org/translation/zh/s0101m.mul/1` |
 | `km` | Khmer | ភាសាខ្មែរ | 🇰🇭 | ការបកប្រែជាភាសាខ្មែរ • 1.18M ប្រយោគ | `https://tipitakapali.org/translation/km/s0101m.mul` | `https://tipitakapali.org/translation/km/s0101m.mul/1` |
 | `th` | Thai | ไทย | 🇹🇭 | ฉบับแปลภาษาไทย • 1.27M ประโยค | `https://tipitakapali.org/translation/th/s0101m.mul` | `https://tipitakapali.org/translation/th/s0101m.mul/1` |
-| `lo` | Lao | ລາວ | 🇱🇦 | ການແປພາສາລາວ • 328K ປະໂຫຍກ | `https://tipitakapali.org/translation/lo/s0101m.mul` | `https://tipitakapali.org/translation/lo/s0101m.mul/1` |
+| `lo` | Lao | ລາວ | 🇱🇦 | ການແປພາສາລາວ • 387K ປະໂຫຍກ | `https://tipitakapali.org/translation/lo/s0101m.mul` | `https://tipitakapali.org/translation/lo/s0101m.mul/1` |
 | `ta` | Tamil | தமிழ் | 🇮🇳 | தமிழ் மொழிபெயர்ப்பு • 1.22M வாக்கியங்கள் | `https://tipitakapali.org/translation/ta/s0101m.mul` | `https://tipitakapali.org/translation/ta/s0101m.mul/1` |
 | `hi` | Hindi | हिन्दी | 🇮🇳 | हिन्दी अनुवाद • 1.22M वाक्य | `https://tipitakapali.org/translation/hi/s0101m.mul` | `https://tipitakapali.org/translation/hi/s0101m.mul/1` |
-| `mr` | Marathi | मराठी | 🇮🇳 | मराठी अनुवाद • 1.20M वाक्य | `https://tipitakapali.org/translation/mr/s0101m.mul` | `https://tipitakapali.org/translation/mr/s0101m.mul/1` |
+| `mr` | Marathi | मराठी | 🇮🇳 | मराठी अनुवाद • 1.22M वाक्य | `https://tipitakapali.org/translation/mr/s0101m.mul` | `https://tipitakapali.org/translation/mr/s0101m.mul/1` |
 | `id` | Indonesian | Bahasa Indonesia | 🇮🇩 | Terjemahan Bahasa Indonesia • 1.22M kalimat | `https://tipitakapali.org/translation/id/s0101m.mul` | `https://tipitakapali.org/translation/id/s0101m.mul/1` |
-| `cs` | Czech | Čeština | 🇨🇿 | Český překlad • 1.20M vět | `https://tipitakapali.org/translation/cs/s0101m.mul` | `https://tipitakapali.org/translation/cs/s0101m.mul/1` |
+| `cs` | Czech | Čeština | 🇨🇿 | Český překlad • 1.22M vět | `https://tipitakapali.org/translation/cs/s0101m.mul` | `https://tipitakapali.org/translation/cs/s0101m.mul/1` |
 | `de` | German | Deutsch | 🇩🇪 | Deutsche Übersetzung • 1.28M Sätze | `https://tipitakapali.org/translation/de/s0101m.mul` | `https://tipitakapali.org/translation/de/s0101m.mul/1` |
 | `es` | Spanish | Español | 🇪🇸 | Traducción en Español • 1.27M oraciones | `https://tipitakapali.org/translation/es/s0101m.mul` | `https://tipitakapali.org/translation/es/s0101m.mul/1` |
 | `fr` | French | Français | 🇫🇷 | Traduction en Français • 1.27M phrases | `https://tipitakapali.org/translation/fr/s0101m.mul` | `https://tipitakapali.org/translation/fr/s0101m.mul/1` |
@@ -120,6 +120,10 @@ Every canonical book and chapter has a dedicated, self-canonical SSR translation
 | `ko` | Korean | 한국어 | 🇰🇷 | 한국어 번역 • 1.22M 문장 | `https://tipitakapali.org/translation/ko/s0101m.mul` | `https://tipitakapali.org/translation/ko/s0101m.mul/1` |
 | `ne` | Nepali | नेपाली | 🇳🇵 | नेपाली अनुवाद • 1.22M वाक्य | `https://tipitakapali.org/translation/ne/s0101m.mul` | `https://tipitakapali.org/translation/ne/s0101m.mul/1` |
 | `be` | Bengali | বাংলা | 🇧🇩 | বাংলা অনুবাদ • 1.27M বাক্য | `https://tipitakapali.org/translation/be/s0101m.mul` | `https://tipitakapali.org/translation/be/s0101m.mul/1` |
+| `ms` | Malay | Bahasa Melayu | 🇲🇾 | Terjemahan Bahasa Melayu • 1.22M ayat | `https://tipitakapali.org/translation/ms/s0101m.mul` | `https://tipitakapali.org/translation/ms/s0101m.mul/1` |
+| `kn` | Kannada | ಕನ್ನಡ | 🇮🇳 | ಕನ್ನಡ ಅನುವಾದ • 1.03M ವಾಕ್ಯಗಳು | `https://tipitakapali.org/translation/kn/s0101m.mul` | `https://tipitakapali.org/translation/kn/s0101m.mul/1` |
+| `gu` | Gujarati | ગુજરાતી | 🇮🇳 | ગુજરાતી અનુવાદ • 849K વાક્યો | `https://tipitakapali.org/translation/gu/s0101m.mul` | `https://tipitakapali.org/translation/gu/s0101m.mul/1` |
+| `te` | Telugu | తెలుగు | 🇮🇳 | తెలుగు అనువాదం • 1.22M వాక్యాలు | `https://tipitakapali.org/translation/te/s0101m.mul` | `https://tipitakapali.org/translation/te/s0101m.mul/1` |
 
 ## Multi-Script Deep-Linking Guide (17 Pāḷi Scripts)
 Users can open any canonical text directly in their preferred script by prefixing the book code:

@@ -61,7 +61,7 @@ test('All 217 books x 17 Pali scripts & 217 books x 23 translations have 100% un
   const bookEntries = Object.entries(catalog);
   assert.equal(bookEntries.length, 217);
   assert.equal(seoMod.PALI_SCRIPT_LIST.length, 16);
-  assert.equal(seoMod.TRANSLATION_LANGS.length, 23);
+  assert.equal(seoMod.TRANSLATION_LANGS.length, 27);
 
   const checkMeta = (label, meta, expectedCanonicalPath, expectedInLang) => {
     assert.ok(meta.title.length >= 42, `Title too short for ${label}: "${meta.title}" (${meta.title.length})`);
@@ -86,7 +86,7 @@ test('All 217 books x 17 Pali scripts & 217 books x 23 translations have 100% un
     // Bidirectional hreflang validation
     const langs = meta.alternatesLanguages;
     const keys = Object.keys(langs);
-    assert.equal(keys.length, 41, `Expected 41 hreflang keys (x-default + pi + 16 scripts + 23 translations) for ${label}`);
+    assert.equal(keys.length, 45, `Expected 45 hreflang keys (x-default + pi + 16 scripts + 27 translations) for ${label}`);
     assert.equal(langs['x-default'], `${seoMod.SITE_URL}/book/${meta.canonicalPath.split('/').pop()}`);
     assert.equal(langs.bn, langs.bn && langs.bn.includes('/translation/be/') ? langs.bn : '');
     assert.ok(!Object.prototype.hasOwnProperty.call(langs, 'be'), 'Bengali must use BCP-47 "bn", never "be"');
@@ -134,8 +134,8 @@ test('All 217 books x 17 Pali scripts & 217 books x 23 translations have 100% un
     }
   }
 
-  assert.equal(seenTitles.size, 217 * 40);
-  assert.equal(seenDescs.size, 217 * 40);
+  assert.equal(seenTitles.size, 217 * 44);
+  assert.equal(seenDescs.size, 217 * 44);
 });
 
 test('All 2,695 chapters (including duplicate chapter titles) produce unique titles, descriptions, JSON-LD Chapter, and unique breadcrumb URLs', () => {
@@ -396,10 +396,11 @@ test('getSsrChapterContent reads real Pali scripts & translations from SQLite an
   assert.match(viTrans.paragraphs.map((p) => p.translation).join(' '), /Như vầy tôi đã nghe/);
 
   // 4. Partial-coverage book availability & Dhammapada Myanmar Nissaya Ch. 0 fallback
+  const abh1AttLangs = await getAvailableTranslationLangs('abh01a.att', null);
+  assert.ok(abh1AttLangs instanceof Set, 'Should inspect local SQLite coverage');
+  assert.equal(abh1AttLangs.has('lo'), false, 'abh01a.att has no Lao translation in translation_lo.db');
+  assert.equal(abh1AttLangs.has('vi'), true, 'abh01a.att has Vietnamese translation');
   const dn1AttLangs = await getAvailableTranslationLangs('s0101a.att', null);
-  assert.ok(dn1AttLangs instanceof Set, 'Should inspect local SQLite coverage');
-  assert.equal(dn1AttLangs.has('lo'), false, 's0101a.att has no Lao translation in translation_lo.db');
-  assert.equal(dn1AttLangs.has('vi'), true, 's0101a.att has Vietnamese translation');
   const dn1AttRomSeo = seoMod.buildBookSeoMetadata('s0101a.att', catalog['s0101a.att'], chapMap.get('s0101a.att'), {
     availableTranslationLangs: dn1AttLangs,
   });
@@ -407,7 +408,10 @@ test('getSsrChapterContent reads real Pali scripts & translations from SQLite an
     translationLang: 'vi',
     availableTranslationLangs: dn1AttLangs,
   });
-  assert.equal(Object.prototype.hasOwnProperty.call(dn1AttRomSeo.alternatesLanguages, 'lo'), false, 'Untranslated lo must be omitted from hreflang');
+  const abh1AttRomSeo = seoMod.buildBookSeoMetadata('abh01a.att', catalog['abh01a.att'], chapMap.get('abh01a.att'), {
+    availableTranslationLangs: abh1AttLangs,
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(abh1AttRomSeo.alternatesLanguages, 'lo'), false, 'Untranslated lo must be omitted from hreflang');
   assert.equal(JSON.stringify(dn1AttRomSeo.alternatesLanguages), JSON.stringify(dn1AttViSeo.alternatesLanguages), 'Filtered hreflang must remain strictly bidirectional');
 
   const dhpNissayaChaps = await getTranslatedChapterIndices('s0502m.mul', 'my_nissaya');
@@ -470,7 +474,7 @@ test('XML Sitemap Index, all 40 child sitemaps, llms.txt, and IndexNow CLI flags
   const publicDir = path.join(rootDir, 'public');
   const indexXml = fs.readFileSync(path.join(publicDir, 'sitemap.xml'), 'utf8');
   const childUrls = [...indexXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(childUrls.length, 40);
+  assert.equal(childUrls.length, 44);
 
   const globalSeen = new Set();
   for (const childUrl of childUrls) {
@@ -492,7 +496,7 @@ test('XML Sitemap Index, all 40 child sitemaps, llms.txt, and IndexNow CLI flags
   // Verify partial languages (lo & my_nissaya) reflect real DB coverage, not blind 217 books
   const loXml = fs.readFileSync(path.join(publicDir, 'sitemap-lang-lo.xml'), 'utf8');
   const loLocs = [...loXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(loLocs.length, 62 + 718, `Expected 780 Lao URLs (62 books + 718 chapters), got ${loLocs.length}`);
+  assert.equal(loLocs.length, 73 + 812, `Expected 885 Lao URLs (73 books + 812 chapters), got ${loLocs.length}`);
 
   const nissayaXml = fs.readFileSync(path.join(publicDir, 'sitemap-lang-my_nissaya.xml'), 'utf8');
   const nissayaLocs = [...nissayaXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
@@ -519,6 +523,6 @@ test('XML Sitemap Index, all 40 child sitemaps, llms.txt, and IndexNow CLI flags
     { encoding: 'utf8' }
   );
   assert.match(fullOut, new RegExp(`URLs to submit\\s*:\\s*${globalSeen.size}`));
-  assert.match(fullOut, /Batches \(<= 10000\)\s*:\s*12/);
+  assert.match(fullOut, /Batches \(<= 10000\)\s*:\s*13/);
   assert.match(fullOut, /Dry run validated successfully/);
 });

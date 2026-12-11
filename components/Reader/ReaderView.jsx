@@ -920,6 +920,10 @@ const TRANSLATION_METAS = {
   ru: { label: 'Русский', flag: '🇷🇺' },
   cs: { label: 'Čeština', flag: '🇨🇿' },
   mr: { label: 'मराठी', flag: '🇮🇳' },
+  ms: { label: 'Bahasa Melayu', flag: '🇲🇾' },
+  kn: { label: 'ಕನ್ನಡ', flag: '🇮🇳' },
+  gu: { label: 'ગુજરાતી', flag: '🇮🇳' },
+  te: { label: 'తెలుగు', flag: '🇮🇳' },
   my_nissaya: { label: 'မြန်မာနိဿယ', flag: '🇲🇲' },
 };
 
@@ -946,6 +950,10 @@ export const LANG_KEY_TO_CODE = {
   russian: 'ru',
   czech: 'cs',
   marathi: 'mr',
+  malay: 'ms',
+  kannada: 'kn',
+  gujarati: 'gu',
+  telugu: 'te',
   my_nissaya: 'my_nissaya',
 };
 
@@ -973,6 +981,10 @@ export const CODE_TO_LANG_KEY = {
   ru: 'russian',
   cs: 'czech',
   mr: 'marathi',
+  ms: 'malay',
+  kn: 'kannada',
+  gu: 'gujarati',
+  te: 'telugu',
 };
 
 export function normalizeLangCode(langOrDb) {
@@ -4362,6 +4374,14 @@ export function extractWordAtOffset(text, offset, lang = 'en') {
     cs: 'cs',
     marathi: 'mr',
     mr: 'mr',
+    malay: 'ms',
+    ms: 'ms',
+    kannada: 'kn',
+    kn: 'kn',
+    gujarati: 'gu',
+    gu: 'gu',
+    telugu: 'te',
+    te: 'te',
   };
   const locale = localeMap[lang] || 'en';
 

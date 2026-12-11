@@ -426,7 +426,7 @@ export const CANON_FAQS = [
   },
   {
     q: 'How many scripts and modern translations are available?',
-    a: 'Every book can be read in 17 Pāḷi scripts (Roman IAST, Devanagari, Sinhala, Myanmar, Thai, Khmer, Lao, Bengali, Tibetan, Brahmi, and more) alongside 23 modern translations.',
+    a: 'Every book can be read in 17 Pāḷi scripts (Roman IAST, Devanagari, Sinhala, Myanmar, Thai, Khmer, Lao, Bengali, Tibetan, Brahmi, and more) alongside 27 modern translations.',
   },
   {
     q: 'Does TipiṭakaPali.org include Pāḷi dictionaries?',
@@ -650,6 +650,42 @@ export const LOCALIZED_CANON_HUBS = {
     allBooksHeading: 'मराठी भाषांतरातील सर्व ग्रंथ',
     backToReaderLabel: 'तिपिटक वाचक उघडा',
   },
+  ms: {
+    title: 'Kanon Pali Tipitaka Bahasa Melayu (217) | Tipitaka Pali',
+    h1: 'Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi — Terjemahan Melayu',
+    description: 'Baca 217 kitab Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi dalam Bahasa Melayu bersama teks Pāḷi asal, ulasan Aṭṭhakathā, 387K+ definisi & kamus DPD.',
+    intro: 'Pelajari keseluruhan Kanon Pāḷi Theravāda (Vinaya, Sutta, dan Abhidhamma Piṭaka) dalam terjemahan Bahasa Melayu bersebelahan teks Pāḷi.',
+    popularHeading: 'Kitab Popular (Bahasa Melayu)',
+    allBooksHeading: 'Semua Kitab Bahasa Melayu',
+    backToReaderLabel: 'Buka Pembaca Tipiṭaka',
+  },
+  kn: {
+    title: 'ಪಾಳಿ ತಿಪಿಟಕ ಕನ್ನಡ ಅನುವಾದ (217 ಗ್ರಂಥ) | Tipitaka Pali',
+    h1: 'ಛಟ್ಠ ಸಂಗಾಯನ ಪಾಳಿ ತಿಪಿಟಕ — ಕನ್ನಡ ಅನುವಾದ',
+    description: 'ಛಟ್ಠ ಸಂಗಾಯನ ಪಾಳಿ ತಿಪಿಟಕದ ಗ್ರಂಥಗಳನ್ನು ಮೂಲ ಪಾಳಿ, ಅಟ್ಠಕಥಾ, ಟೀಕಾ, ಕನ್ನಡ ಅನುವಾದ, 387K+ ಅರ್ಥಗಳು ಮತ್ತು DPD ಪಾಳಿ ನಿಘಂಟಿನೊಂದಿಗೆ ಉಚಿತವಾಗಿ ಓದಿ. TipitakaPali.org.',
+    intro: 'ವಿನಯ, ಸುತ್ತ ಮತ್ತು ಅಭಿಧಮ್ಮ ಪಿಟಕದ ಪಾಳಿ ಗ್ರಂಥಗಳನ್ನು ಮೂಲ ಪಾಳಿ ಪಠ್ಯದೊಂದಿಗೆ ಕನ್ನಡ ಅನುವಾದದಲ್ಲಿ ವಾಕ್ಯಾನುಸಾರ ಅಧ್ಯಯನ ಮಾಡಿ.',
+    popularHeading: 'ಪ್ರಮುಖ ಪಾಳಿ ಗ್ರಂಥಗಳು (ಕನ್ನಡ)',
+    allBooksHeading: 'ಕನ್ನಡ ಅನುವಾದದ ಎಲ್ಲಾ ಗ್ರಂಥಗಳು',
+    backToReaderLabel: 'ತಿಪಿಟಕ ಓದುಗವನ್ನು ತೆರೆಯಿರಿ',
+  },
+  gu: {
+    title: 'પાળિ તિપિટક ગુજરાતી અનુવાદ (217 ગ્રંથ) | Tipitaka Pali',
+    h1: 'છઠ્ઠ સંગાયન પાળિ તિપિટક — ગુજરાતી અનુવાદ',
+    description: 'છઠ્ઠ સંગાયન પાળિ તિપિટકના ગ્રંથો મૂળ પાળિ, અટ્ઠકથા, ટીકા, ગુજરાતી અનુવાદ, 387K+ શબ્દાર્થો અને DPD પાળિ શબ્દકોશ સાથે નિઃશુલ્ક વાંચો. TipitakaPali.org.',
+    intro: 'વિનય, સુત્ત અને અભિધમ્મ પિટકના ગ્રંથો મૂળ પાળિ પાઠ સાથે ગુજરાતી અનુવાદમાં વાક્ય-દર-વાક્ય અભ્યાસ કરો.',
+    popularHeading: 'લોકપ્રિય પાળિ ગ્રંથો (ગુજરાતી)',
+    allBooksHeading: 'ગુજરાતી અનુવાદના તમામ ગ્રંથો',
+    backToReaderLabel: 'તિપિટક રીડર ખોલો',
+  },
+  te: {
+    title: 'పాళీ తిపిటకం తెలుగు అనువాదం (217 గ్రంథాలు) | Tipitaka Pali',
+    h1: 'ఛట్ఠ సంగీతి పాళీ తిపిటకం — తెలుగు అనువాదం',
+    description: 'ఛట్ఠ సంగీతి పాళీ తిపిటకం గ్రంథాలను మూల పాళీ, అట్ఠకథా, టీకా, తెలుగు అనువాదం, 387K+ అర్థాలు మరియు DPD పాళీ నిఘంటువుతో ఉచితంగా చదవండి. TipitakaPali.org.',
+    intro: 'వినయ, సుత్త మరియు అభిధమ్మ పిటకాలలోని పాళీ గ్రంథాలను మూల పాళీ పాఠంతో పాటు తెలుగు అనువాదంలో వాక్యాల వారీగా అధ్యయనం చేయండి.',
+    popularHeading: 'ప్రముఖ పాళీ గ్రంథాలు (తెలుగు)',
+    allBooksHeading: 'తెలుగు అనువాదంలోని అన్ని గ్రంథాలు',
+    backToReaderLabel: 'తిపిటక రీడర్ తెరవండి',
+  },
 };
 
 export function getCanonHubCopy(langMeta = null) {
@@ -657,7 +693,7 @@ export function getCanonHubCopy(langMeta = null) {
     return {
       title: 'Pali Canon Index (217 Books) — Chattha Sangayana Tipitaka',
       h1: 'Complete Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi Canon (217 Books)',
-      description: 'Browse all 217 books of the Theravāda Pāḷi Canon (Mūla, Aṭṭhakathā, Ṭīkā) with 17 Pāḷi scripts, 23 translations, and Digital Pāḷi Dictionary.',
+      description: 'Browse all 217 books of the Theravāda Pāḷi Canon (Mūla, Aṭṭhakathā, Ṭīkā) with 17 Pāḷi scripts, 27 translations, and Digital Pāḷi Dictionary.',
       intro: 'Full directory of the Chaṭṭha Saṅgāyana Tipiṭaka (VRI / CSCD) organized into Root Texts (Mūla), Commentaries (Aṭṭhakathā), Sub-commentaries (Ṭīkā), and Classical Treatises (Añña).',
       popularHeading: 'Popular Books in the Pāḷi Canon',
       allBooksHeading: 'Complete 217-Book Pāḷi Canon Index',

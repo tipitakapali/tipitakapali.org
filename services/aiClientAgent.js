@@ -461,7 +461,7 @@ export function getOpenAiToolDeclarations() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 const SUPPORTED_TRANS_LANGS = new Set([
-  "en", "vi", "my", "si", "zh", "km", "th", "lo", "ta", "hi", "mr",
+  "en", "vi", "my", "si", "zh", "km", "th", "lo", "ta", "hi", "mr", "ms", "kn", "gu", "te",
   "id", "cs", "de", "es", "fr", "ja", "pt", "ru", "ko", "ne", "be",
 ]);
 

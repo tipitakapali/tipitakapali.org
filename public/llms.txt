@@ -1,5 +1,5 @@
 # Chaṭṭha Saṅgāyana Tipiṭaka Pāḷi (TipitakaPali.org)
-> Complete Sixth Buddhist Council (VRI / CSCD) Theravāda Pāḷi Canon — 217 books (Mūla, Aṭṭhakathā, Ṭīkā, Añña), 2,695 chapters, 520,000+ paragraphs, 1.2M aligned Pāḷi sentences, 387,006 pre-indexed canonical bold definitions, Digital Pāḷi Dictionary (DPD), 17 scripts, and 23 modern translations (24 layers including Pāḷi). Zero-auth open REST & static JSON APIs (`CORS *`).
+> Complete Sixth Buddhist Council (VRI / CSCD) Theravāda Pāḷi Canon — 217 books (Mūla, Aṭṭhakathā, Ṭīkā, Añña), 2,695 chapters, 520,000+ paragraphs, 1.2M aligned Pāḷi sentences, 387,006 pre-indexed canonical bold definitions, Digital Pāḷi Dictionary (DPD), 17 scripts, and 27 modern translations (24 layers including Pāḷi). Zero-auth open REST & static JSON APIs (`CORS *`).
 
 ## Fastest AI Research & Citation Playbook (Start Here)
 > Direct VPS API base (fastest, no proxy hop, no auth, `CORS *`): `https://api.tipitakapali.org`
@@ -32,7 +32,7 @@ For questions combining 2+ concepts (e.g., *"mindfulness of breathing leading to
   - `GET https://api.tipitakapali.org/api/ai/sections?q=satipatthana&limit=10`
 - **Full-Text Search (FTS5 across 520,000+ Pāḷi paragraphs & translation indexes):**
   - `GET https://api.tipitakapali.org/api/search?q=anatta&l=pali&pitaka=sutta&mat=mula&distance=5&sort=canonical&limit=20`
-  - Params: `l` (`pali` or any of the 23 translation codes e.g. `en`, `vi`, `my`), `pitaka` (`all|vinaya|sutta|abhidhamma|anna`), `mat` (`all|mula|attha|tika`), `distance` (`1`=exact phrase, `2..10`=NEAR, `0`=anywhere in paragraph), `sort` (`canonical|relevance|bm25`).
+  - Params: `l` (`pali` or any of the 27 translation codes e.g. `en`, `vi`, `my`), `pitaka` (`all|vinaya|sutta|abhidhamma|anna`), `mat` (`all|mula|attha|tika`), `distance` (`1`=exact phrase, `2..10`=NEAR, `0`=anywhere in paragraph), `sort` (`canonical|relevance|bm25`).
 
 ### 3. Verifying Exact Passages, Sentence Translations & Commentaries (Zero-Hallucination Grounding)
 - **Exact Paragraph Range + Aligned Translations:**
@@ -105,7 +105,7 @@ Always ground every claim with exact canonical coordinates so users can click st
 - [AI Plugin Manifest](https://tipitakapali.org/.well-known/ai-plugin.json)
 - [A2A Agent Card](https://tipitakapali.org/.well-known/agent-card.json)
 
-### Supported 23 Modern Translations (+ Pāḷi = 24 Layers)
+### Supported 27 Modern Translations (+ Pāḷi = 24 Layers)
 - `en`: **English** (English) 🇬🇧 → `https://tipitakapali.org/translation/en/s0101m.mul` (English translation • 1.28M sentences)
 - `vi`: **Vietnamese** (Tiếng Việt) 🇻🇳 → `https://tipitakapali.org/translation/vi/s0101m.mul` (Bản dịch Tiếng Việt • 1.28M câu)
 - `my`: **Myanmar / Burmese** (မြန်မာ) 🇲🇲 → `https://tipitakapali.org/translation/my/s0101m.mul` (မြန်မာဘာသာပြန် • 1.28M စာကြောင်း)
@@ -114,12 +114,12 @@ Always ground every claim with exact canonical coordinates so users can click st
 - `zh`: **Chinese** (中文) 🇨🇳 → `https://tipitakapali.org/translation/zh/s0101m.mul` (中文翻译 • 1.27M 句)
 - `km`: **Khmer** (ភាសាខ្មែរ) 🇰🇭 → `https://tipitakapali.org/translation/km/s0101m.mul` (ការបកប្រែជាភាសាខ្មែរ • 1.18M ប្រយោគ)
 - `th`: **Thai** (ไทย) 🇹🇭 → `https://tipitakapali.org/translation/th/s0101m.mul` (ฉบับแปลภาษาไทย • 1.27M ประโยค)
-- `lo`: **Lao** (ລາວ) 🇱🇦 → `https://tipitakapali.org/translation/lo/s0101m.mul` (ການແປພາສາລາວ • 328K ປະໂຫຍກ)
+- `lo`: **Lao** (ລາວ) 🇱🇦 → `https://tipitakapali.org/translation/lo/s0101m.mul` (ການແປພາສາລາວ • 387K ປະໂຫຍກ)
 - `ta`: **Tamil** (தமிழ்) 🇮🇳 → `https://tipitakapali.org/translation/ta/s0101m.mul` (தமிழ் மொழிபெயர்ப்பு • 1.22M வாக்கியங்கள்)
 - `hi`: **Hindi** (हिन्दी) 🇮🇳 → `https://tipitakapali.org/translation/hi/s0101m.mul` (हिन्दी अनुवाद • 1.22M वाक्य)
-- `mr`: **Marathi** (मराठी) 🇮🇳 → `https://tipitakapali.org/translation/mr/s0101m.mul` (मराठी अनुवाद • 1.20M वाक्य)
+- `mr`: **Marathi** (मराठी) 🇮🇳 → `https://tipitakapali.org/translation/mr/s0101m.mul` (मराठी अनुवाद • 1.22M वाक्य)
 - `id`: **Indonesian** (Bahasa Indonesia) 🇮🇩 → `https://tipitakapali.org/translation/id/s0101m.mul` (Terjemahan Bahasa Indonesia • 1.22M kalimat)
-- `cs`: **Czech** (Čeština) 🇨🇿 → `https://tipitakapali.org/translation/cs/s0101m.mul` (Český překlad • 1.20M vět)
+- `cs`: **Czech** (Čeština) 🇨🇿 → `https://tipitakapali.org/translation/cs/s0101m.mul` (Český překlad • 1.22M vět)
 - `de`: **German** (Deutsch) 🇩🇪 → `https://tipitakapali.org/translation/de/s0101m.mul` (Deutsche Übersetzung • 1.28M Sätze)
 - `es`: **Spanish** (Español) 🇪🇸 → `https://tipitakapali.org/translation/es/s0101m.mul` (Traducción en Español • 1.27M oraciones)
 - `fr`: **French** (Français) 🇫🇷 → `https://tipitakapali.org/translation/fr/s0101m.mul` (Traduction en Français • 1.27M phrases)
@@ -129,6 +129,10 @@ Always ground every claim with exact canonical coordinates so users can click st
 - `ko`: **Korean** (한국어) 🇰🇷 → `https://tipitakapali.org/translation/ko/s0101m.mul` (한국어 번역 • 1.22M 문장)
 - `ne`: **Nepali** (नेपाली) 🇳🇵 → `https://tipitakapali.org/translation/ne/s0101m.mul` (नेपाली अनुवाद • 1.22M वाक्य)
 - `be`: **Bengali** (বাংলা) 🇧🇩 → `https://tipitakapali.org/translation/be/s0101m.mul` (বাংলা অনুবাদ • 1.27M বাক্য)
+- `ms`: **Malay** (Bahasa Melayu) 🇲🇾 → `https://tipitakapali.org/translation/ms/s0101m.mul` (Terjemahan Bahasa Melayu • 1.22M ayat)
+- `kn`: **Kannada** (ಕನ್ನಡ) 🇮🇳 → `https://tipitakapali.org/translation/kn/s0101m.mul` (ಕನ್ನಡ ಅನುವಾದ • 1.03M ವಾಕ್ಯಗಳು)
+- `gu`: **Gujarati** (ગુજરાતી) 🇮🇳 → `https://tipitakapali.org/translation/gu/s0101m.mul` (ગુજરાતી અનુવાદ • 849K વાક્યો)
+- `te`: **Telugu** (తెలుగు) 🇮🇳 → `https://tipitakapali.org/translation/te/s0101m.mul` (తెలుగు అనువాదం • 1.22M వాక్యాలు)
 
 ### Supported 16 Alternative Pāḷi Scripts (+ Roman Default = 17 Scripts)
 - `si`: **Sinhala** (සිංහල) → `https://tipitakapali.org/book/si.s0101m.mul`

@@ -1524,6 +1524,10 @@ const Map<String, String> translationCodeToSettingsKey = <String, String>{
   'ru': 'russian',
   'cs': 'czech',
   'mr': 'marathi',
+  'ms': 'malay',
+  'kn': 'kannada',
+  'gu': 'gujarati',
+  'te': 'telugu',
 };
 
 /// Returns the normalized onboarding translation language code when the user

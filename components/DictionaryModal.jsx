@@ -122,6 +122,14 @@ const DICT_LOCALE_MAP = {
   cs: 'cs',
   marathi: 'mr',
   mr: 'mr',
+  malay: 'ms',
+  ms: 'ms',
+  kannada: 'kn',
+  kn: 'kn',
+  gujarati: 'gu',
+  gu: 'gu',
+  telugu: 'te',
+  te: 'te',
 };
 
 const dictSegmenterCache = new Map();
