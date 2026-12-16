@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 export const SHOW_ANDROID_BADGE = process.env.NEXT_PUBLIC_OFFLINE_APP !== 'true';
+export const SHOW_STORE_BADGES = SHOW_ANDROID_BADGE;
 
 export const HELP_SECTIONS = [
   { id: 'topic-overview', label: 'TipitakaPali.org Overview', icon: BookOpen },
@@ -158,7 +159,7 @@ export default function HelpGuideContent({ showTabBar = true }) {
             <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] space-y-1">
               <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                 <Languages size={14} className="text-blue-600 dark:text-blue-400" />
-                <span>17 Pāḷi Scripts &amp; 23 Translations</span>
+                <span>17 Pāḷi Scripts &amp; 27 Translations</span>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
                 Live transliteration across 17 scripts (Roman, Myanmar, Sinhala, Devanagari, Thai, Khmer, Lao, Brahmi, Tibetan, Cyrillic, etc.) plus 27 modern translations (28 layers including Pāḷi).
@@ -166,13 +167,13 @@ export default function HelpGuideContent({ showTabBar = true }) {
             </div>
           </div>
 
-          {/* Mobile & Desktop App Downloads */}
-          <div className="pt-3 border-t border-[var(--border-color)] flex flex-col items-center gap-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Download Tipiṭaka Pāḷi App for Offline Study
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-              {SHOW_ANDROID_BADGE && (
+          {/* Mobile & Desktop App Downloads (hidden in offline app builds for Store compliance) */}
+          {SHOW_STORE_BADGES && (
+            <div className="pt-3 border-t border-[var(--border-color)] flex flex-col items-center gap-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Download Tipiṭaka Pāḷi App for Offline Study
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
                 <a
                   href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
                   target="_blank"
@@ -186,21 +187,19 @@ export default function HelpGuideContent({ showTabBar = true }) {
                     className="h-[34px] sm:h-[36px] w-auto object-contain"
                   />
                 </a>
-              )}
-              <a
-                href="https://apps.apple.com/app/id6743404213"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download on the App Store (iPhone &amp; iPad)"
-              >
-                <img
-                  src="/download-on-the-app-store.svg"
-                  alt="Download on the App Store"
-                  className="h-[34px] sm:h-[36px] w-auto object-contain"
-                />
-              </a>
-              {SHOW_ANDROID_BADGE && (
+                <a
+                  href="https://apps.apple.com/app/id6743404213"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                  title="Download on the App Store (iPhone &amp; iPad)"
+                >
+                  <img
+                    src="/download-on-the-app-store.svg"
+                    alt="Download on the App Store"
+                    className="h-[34px] sm:h-[36px] w-auto object-contain"
+                  />
+                </a>
                 <a
                   href="https://apps.microsoft.com/detail/9nl71sjp2xmh"
                   target="_blank"
@@ -214,22 +213,20 @@ export default function HelpGuideContent({ showTabBar = true }) {
                     className="h-[34px] sm:h-[36px] w-auto object-contain"
                   />
                 </a>
-              )}
-              <a
-                href="https://apps.apple.com/app/id6743404213?platform=mac"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download on the Mac App Store (macOS)"
-              >
-                <img
-                  src="/download-on-the-mac-app-store.svg"
-                  alt="Download on the Mac App Store"
-                  className="h-[34px] sm:h-[36px] w-auto object-contain"
-                />
-              </a>
-            </div>
-            {SHOW_ANDROID_BADGE && (
+                <a
+                  href="https://apps.apple.com/app/id6743404213?platform=mac"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                  title="Download on the Mac App Store (macOS)"
+                >
+                  <img
+                    src="/download-on-the-mac-app-store.svg"
+                    alt="Download on the Mac App Store"
+                    className="h-[34px] sm:h-[36px] w-auto object-contain"
+                  />
+                </a>
+              </div>
               <a
                 href="/download"
                 target="_blank"
@@ -238,8 +235,8 @@ export default function HelpGuideContent({ showTabBar = true }) {
               >
                 All Downloads &amp; Offline Guide <ExternalLink size={10} />
               </a>
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* 1b. Parallel Reading, Tabs & Non-Shifting Floating Panels */}
@@ -899,16 +896,16 @@ export default function HelpGuideContent({ showTabBar = true }) {
             </div>
           </div>
 
-          {/* Store & App Download Links */}
-          <div className="p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-color)] flex flex-col items-center gap-2.5 text-center">
-            <div className="text-xs font-bold text-[var(--text-primary)]">
-              Install Tipiṭaka Pāḷi on your devices
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)] max-w-md">
-              Available on Android, iPhone &amp; iPad, Windows, and macOS with full offline capability.
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 mt-1">
-              {SHOW_ANDROID_BADGE && (
+          {/* Store & App Download Links (hidden in offline app builds for Store compliance) */}
+          {SHOW_STORE_BADGES && (
+            <div className="p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-color)] flex flex-col items-center gap-2.5 text-center">
+              <div className="text-xs font-bold text-[var(--text-primary)]">
+                Install Tipiṭaka Pāḷi on your devices
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] max-w-md">
+                Available on Android, iPhone &amp; iPad, Windows, and macOS with full offline capability.
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 mt-1">
                 <a
                   href="https://play.google.com/store/apps/details?id=org.tipitakapali.android"
                   target="_blank"
@@ -922,21 +919,19 @@ export default function HelpGuideContent({ showTabBar = true }) {
                     className="h-[34px] sm:h-[36px] w-auto object-contain"
                   />
                 </a>
-              )}
-              <a
-                href="https://apps.apple.com/app/id6743404213"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download on the App Store (iPhone &amp; iPad)"
-              >
-                <img
-                  src="/download-on-the-app-store.svg"
-                  alt="Download on the App Store"
-                  className="h-[34px] sm:h-[36px] w-auto object-contain"
-                />
-              </a>
-              {SHOW_ANDROID_BADGE && (
+                <a
+                  href="https://apps.apple.com/app/id6743404213"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                  title="Download on the App Store (iPhone &amp; iPad)"
+                >
+                  <img
+                    src="/download-on-the-app-store.svg"
+                    alt="Download on the App Store"
+                    className="h-[34px] sm:h-[36px] w-auto object-contain"
+                  />
+                </a>
                 <a
                   href="https://apps.microsoft.com/detail/9nl71sjp2xmh"
                   target="_blank"
@@ -950,22 +945,20 @@ export default function HelpGuideContent({ showTabBar = true }) {
                     className="h-[34px] sm:h-[36px] w-auto object-contain"
                   />
                 </a>
-              )}
-              <a
-                href="https://apps.apple.com/app/id6743404213?platform=mac"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
-                title="Download on the Mac App Store (macOS)"
-              >
-                <img
-                  src="/download-on-the-mac-app-store.svg"
-                  alt="Download on the Mac App Store"
-                  className="h-[34px] sm:h-[36px] w-auto object-contain"
-                />
-              </a>
-            </div>
-            {SHOW_ANDROID_BADGE && (
+                <a
+                  href="https://apps.apple.com/app/id6743404213?platform=mac"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-transform duration-200 hover:scale-105 active:scale-95 inline-flex items-center shadow-2xs rounded-lg overflow-hidden shrink-0"
+                  title="Download on the Mac App Store (macOS)"
+                >
+                  <img
+                    src="/download-on-the-mac-app-store.svg"
+                    alt="Download on the Mac App Store"
+                    className="h-[34px] sm:h-[36px] w-auto object-contain"
+                  />
+                </a>
+              </div>
               <a
                 href="/download"
                 target="_blank"
@@ -974,8 +967,8 @@ export default function HelpGuideContent({ showTabBar = true }) {
               >
                 All Downloads &amp; Offline Guide <ExternalLink size={10} />
               </a>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Closing Blessing */}
           <div className="text-center pt-2 border-t border-[var(--border-color)] text-[13px] font-bold text-[var(--accent)]">

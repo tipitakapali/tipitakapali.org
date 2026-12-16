@@ -7,6 +7,9 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { transform } = require('sucrase');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const iconProxy = new Proxy({}, { get: () => () => null });
 
 const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
@@ -186,7 +189,13 @@ test('Offline bundle assets/web.zip excludes download.html and competing store a
 
   const listing = execFileSync('python3', [
     '-c',
-    `import zipfile, sys; zf = zipfile.ZipFile(sys.argv[1]); print('\\n'.join(zf.namelist())); info = zf.read('info.html').decode('utf-8'); assert 'play.google.com' not in info and 'apps.microsoft.com' not in info`,
+    `import zipfile, sys
+zf = zipfile.ZipFile(sys.argv[1])
+print('\\n'.join(zf.namelist()))
+info = zf.read('info.html').decode('utf-8')
+for bad in ('play.google.com', 'apps.apple.com', 'apps.microsoft.com', 'Mac App Store', 'Google Play', 'Microsoft Store', 'github.com/tipitakapali/tipitakapali.org/releases'):
+    assert bad not in info, f'Unexpected {bad} in offline info.html'
+`,
     zipPath,
   ], { encoding: 'utf8' });
 
@@ -197,4 +206,48 @@ test('Offline bundle assets/web.zip excludes download.html and competing store a
   assert.ok(!entries.has('Google_Play_Store_badge_EN_light.svg'), 'web.zip must not bundle Google Play light SVG');
   assert.ok(!entries.has('get-it-from-microsoft.svg'), 'web.zip must not bundle Microsoft Store SVG');
   assert.ok(!entries.has('get-it-from-microsoft-light.svg'), 'web.zip must not bundle Microsoft Store light SVG');
+  assert.ok(!entries.has('download-on-the-app-store.svg'), 'web.zip must not bundle App Store SVG');
+  assert.ok(!entries.has('download-on-the-app-store-light.svg'), 'web.zip must not bundle App Store light SVG');
+  assert.ok(!entries.has('download-on-the-mac-app-store.svg'), 'web.zip must not bundle Mac App Store SVG');
+  assert.ok(!entries.has('download-on-the-mac-app-store-light.svg'), 'web.zip must not bundle Mac App Store light SVG');
+  assert.ok(!entries.has('download-for-desktop.svg'), 'web.zip must not bundle Desktop SVG');
+  assert.ok(!entries.has('download-for-desktop-light.svg'), 'web.zip must not bundle Desktop light SVG');
+});
+
+test('HelpGuideContent hides all store badges and /download links in offline mode while keeping them on web', () => {
+  const prev = process.env.NEXT_PUBLIC_OFFLINE_APP;
+  const renderHelp = (offlineVal) => {
+    process.env.NEXT_PUBLIC_OFFLINE_APP = offlineVal;
+    const mod = compileModule('components/Help/HelpGuideContent.jsx', {
+      react: React,
+      'lucide-react': iconProxy,
+    });
+    return renderToStaticMarkup(React.createElement(mod.default, { showTabBar: false }));
+  };
+
+  try {
+    const offlineHtml = renderHelp('true');
+    for (const forbidden of [
+      'apps.apple.com',
+      'play.google.com',
+      'apps.microsoft.com',
+      'Mac App Store',
+      'App Store',
+      'Google Play',
+      'Microsoft Store',
+      'href="/download"',
+    ]) {
+      assert.equal(offlineHtml.includes(forbidden), false, `Offline Help must not include ${forbidden}`);
+    }
+    assert.ok(offlineHtml.includes('https://tipitakapali.org'), 'Offline Help should keep tipitakapali.org web link');
+
+    const webHtml = renderHelp('');
+    for (const url of Object.values(STORE_URLS)) {
+      assert.ok(webHtml.includes(url), `Web Help missing ${url}`);
+    }
+    assert.ok(webHtml.includes('href="/download"'), 'Web Help should include /download link');
+  } finally {
+    if (prev === undefined) delete process.env.NEXT_PUBLIC_OFFLINE_APP;
+    else process.env.NEXT_PUBLIC_OFFLINE_APP = prev;
+  }
 });

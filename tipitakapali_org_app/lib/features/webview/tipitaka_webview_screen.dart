@@ -2692,7 +2692,7 @@ const String _languageMenuBridgeScript = r'''
     style.id = 'tpo-auto-hide-style';
     style.textContent = [
       '@keyframes tpo-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
-      'a[href*="play.google.com"], img[src*="Google_Play_Store_badge"] { display: none !important; }',
+      'a[href*="play.google.com"], a[href*="apps.apple.com"], a[href*="apps.microsoft.com"], img[src*="Google_Play_Store_badge"], img[src*="download-on-the-app-store"], img[src*="download-on-the-mac-app-store"], img[src*="get-it-from-microsoft"] { display: none !important; }',
       'html.window-scroll, body.window-scroll { overflow-anchor: none !important; }',
       'body.window-scroll .tpo-window-scroll-shell { overflow: clip !important; }',
       'body.window-scroll .app-header, body.window-scroll .book-tabs-bar, body.window-scroll .content-header, body.window-scroll footer.app-footer {',
@@ -3269,7 +3269,7 @@ const String _languageMenuBridgeScript = r'''
   }, { passive: true, capture: true });
 
   function stripAndroidStoreBadges() {
-    var anchors = document.querySelectorAll('a[href*="play.google.com"]');
+    var anchors = document.querySelectorAll('a[href*="play.google.com"], a[href*="apps.apple.com"], a[href*="apps.microsoft.com"]');
     for (var i = 0; i < anchors.length; i++) {
       if (anchors[i].parentNode) {
         anchors[i].parentNode.removeChild(anchors[i]);

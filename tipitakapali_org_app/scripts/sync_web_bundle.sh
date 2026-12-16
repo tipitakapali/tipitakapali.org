@@ -38,11 +38,15 @@ import zipfile
 out_dir, staging_dir, zip_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
 skip_top = {'book', 'canon', 'chapter', 'translation', '.well-known', 'api'}
-skip_prefixes = ('sitemap', 'robots.txt', 'canon.html', 'canon.md', 'download.html', 'download.md', 'Google_Play_Store_badge_EN', 'get-it-from-microsoft')
+skip_prefixes = ('sitemap', 'robots.txt', 'canon.html', 'canon.md', 'download.html', 'download.md', 'Google_Play_Store_badge_EN', 'get-it-from-microsoft', 'download-on-the-app-store', 'download-on-the-mac-app-store', 'download-for-desktop')
 indexnow_key_re = re.compile(r'^[0-9a-f]{32}\.txt$')
 skip_font_prefixes = ('Noto_Serif_SC', 'Noto_Serif_JP')
+offline_apps_section_re = re.compile(
+    r'\s*<section\b[^>]*\bid=["\']apps["\'][^>]*>.*?</section>\s*',
+    re.IGNORECASE | re.DOTALL,
+)
 competing_store_link_re = re.compile(
-    r'\s*<a\b[^>]*href=["\'](?:(?:https://play\.google\.com/|https://apps\.microsoft\.com/)[^"\']*|(?:https://tipitakapali\.org)?/download(?:\.html)?)["\'][^>]*>.*?</a>\s*',
+    r'\s*<a\b[^>]*href=["\'](?:(?:https://play\.google\.com/|https://apps\.apple\.com/|https://apps\.microsoft\.com/|https://github\.com/tipitakapali/tipitakapali\.org/releases)[^"\']*|(?:https://tipitakapali\.org)?/download(?:\.html)?)["\'][^>]*>.*?</a>\s*',
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -67,6 +71,7 @@ for root, dirs, files in os.walk(out_dir):
         if rel_root == '.' and fname == 'info.html':
             with open(src, 'r', encoding='utf-8') as f:
                 html = f.read()
+            html = offline_apps_section_re.sub('\n', html)
             html = competing_store_link_re.sub('\n', html)
             with open(dst, 'w', encoding='utf-8') as f:
                 f.write(html)
