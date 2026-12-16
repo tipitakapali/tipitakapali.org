@@ -54,6 +54,23 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# Patch flutter_inappwebview_windows shutdown crash (FlutterDesktopMessengerSetCallback on destroyed engine)
+set(INAPPWEBVIEW_WIN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter/ephemeral/.plugin_symlinks/flutter_inappwebview_windows")
+if(EXISTS "${INAPPWEBVIEW_WIN_DIR}/windows/types/channel_delegate.cpp")
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_FOUND)
+    execute_process(
+      COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patch_flutter_inappwebview_windows.py"
+              --plugin-dir "${INAPPWEBVIEW_WIN_DIR}"
+      RESULT_VARIABLE PATCH_INAPPWEBVIEW_RESULT
+    )
+    if(NOT PATCH_INAPPWEBVIEW_RESULT EQUAL 0)
+      message(FATAL_ERROR "Failed to patch flutter_inappwebview_windows shutdown crash (exit ${PATCH_INAPPWEBVIEW_RESULT})")
+    endif()
+  endif()
+endif()
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
