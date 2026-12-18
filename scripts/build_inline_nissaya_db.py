@@ -3322,17 +3322,60 @@ def print_status(out_db_path: pathlib.Path) -> int:
     rows = conn.execute(
         """
         SELECT
-            lang,
+            p.lang,
+            COUNT(DISTINCT p.book_code) AS books,
+            COUNT(*) AS chapters,
+            COALESCE(SUM(p.aligned_sentences), 0) AS aligned_sents,
+            COALESCE(SUM(p.total_sentences), 0) AS total_sents,
+            COALESCE(
+                (
+                    SELECT p2.model
+                    FROM inline_nissaya_packs p2
+                    WHERE p2.lang = p.lang AND p2.source IN ('ai', 'prebuilt')
+                    ORDER BY p2.updated_at DESC
+                    LIMIT 1
+                ),
+                ''
+            ) AS latest_model,
+            MAX(p.updated_at) AS last_updated
+        FROM inline_nissaya_packs p
+        WHERE p.source IN ('ai', 'prebuilt')
+        GROUP BY p.lang
+        ORDER BY chapters DESC, p.lang ASC
+        """
+    ).fetchall()
+
+    model_rows = conn.execute(
+        """
+        SELECT
+            model,
+            provider,
             COUNT(DISTINCT book_code) AS books,
             COUNT(*) AS chapters,
             COALESCE(SUM(aligned_sentences), 0) AS aligned_sents,
             COALESCE(SUM(total_sentences), 0) AS total_sents,
-            MAX(model) AS sample_model,
             MAX(updated_at) AS last_updated
         FROM inline_nissaya_packs
         WHERE source IN ('ai', 'prebuilt')
-        GROUP BY lang
-        ORDER BY chapters DESC, lang ASC
+        GROUP BY model, provider
+        ORDER BY last_updated DESC, chapters DESC
+        """
+    ).fetchall()
+
+    recent_rows = conn.execute(
+        """
+        SELECT
+            book_code,
+            chapter_index,
+            lang,
+            aligned_sentences,
+            total_sentences,
+            model,
+            updated_at
+        FROM inline_nissaya_packs
+        WHERE source IN ('ai', 'prebuilt')
+        ORDER BY updated_at DESC
+        LIMIT 15
         """
     ).fetchall()
     conn.close()
@@ -3343,10 +3386,25 @@ def print_status(out_db_path: pathlib.Path) -> int:
         print("  (0 aligned chapters stored yet)")
         return 0
 
-    print(f"{'Lang':<12} {'Books':>6} {'Chapters':>9} {'Aligned/Total Sents':>22} {'Model':<28} {'Last Updated'}")
-    print("-" * 105)
+    print(f"{'Lang':<12} {'Books':>6} {'Chapters':>9} {'Aligned/Total Sents':>22} {'Latest Model':<28} {'Last Updated'}")
+    print("-" * 108)
     for lang, books, chaps, aligned, total, model, updated in rows:
         print(f"{lang:<12} {books:>6} {chaps:>9} {f'{aligned}/{total}':>22} {model:<28} {updated}")
+
+    if model_rows:
+        print("\nBy Model:")
+        print(f"{'Model':<28} {'Provider':<12} {'Books':>6} {'Chapters':>9} {'Aligned/Total Sents':>22} {'Last Updated'}")
+        print("-" * 110)
+        for model, provider, books, chaps, aligned, total, updated in model_rows:
+            print(f"{(model or '-'):<28} {(provider or '-'):<12} {books:>6} {chaps:>9} {f'{aligned}/{total}':>22} {updated}")
+
+    if recent_rows:
+        print("\nRecently Updated Chapters (latest 15):")
+        print(f"{'Book':<16} {'Ch':>4} {'Lang':<6} {'Aligned/Total':>15} {'Model':<28} {'Updated At'}")
+        print("-" * 102)
+        for bcode, ch, lang, aligned, total, model, updated in recent_rows:
+            print(f"{bcode:<16} {ch:>4} {lang:<6} {f'{aligned}/{total}':>15} {(model or '-'):<28} {updated}")
+
     return 0
 
 
