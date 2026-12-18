@@ -3,7 +3,7 @@
 build_inline_nissaya_db.py
 ==========================
 Production AI phrase-alignment builder for Tipiṭaka Pāḷi Inline Nissaya mode.
-Calls AI models (Gemini / Vertex / OpenRouter / OpenAI) to accurately align
+Calls AI models (Gemini / Vertex / OpenRouter / OpenAI / NVIDIA NIM) to accurately align
 existing canonical translations phrase-by-phrase to their source Pāḷi text
 (zero re-translation — 100% verbatim target preservation verified), and saves
 compressed chapter packs directly into:
@@ -33,6 +33,9 @@ Usage examples:
   python3 scripts/build_inline_nissaya_db.py --scope mula --chapter all --lang en --export-batch-jsonl /tmp/mula_en_requests.jsonl
   python3 scripts/build_inline_nissaya_db.py --import-batch-jsonl /tmp/mula_en_results.jsonl --model gemini-flash-lite-latest
 
+  # Align 1 chapter with NVIDIA NIM (Kimi K3.1 Pro, free tier):
+  NVIDIA_API_KEY=... python3 scripts/build_inline_nissaya_db.py --provider nvidia --book vin01m.mul --chapter 0 --lang en
+
   # Run built-in self-tests:
   python3 scripts/build_inline_nissaya_db.py --self-test
 """
@@ -45,6 +48,7 @@ import hashlib
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import socket
@@ -70,11 +74,13 @@ DEFAULT_DB_DIR = ROOT_DIR / "server_api" / "db"
 DEFAULT_OUT_DB = DEFAULT_DB_DIR / "inline_nissaya.db"
 
 DEFAULT_PROVIDER = "gemini"
+NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODELS = {
     "gemini": "gemini-flash-lite-latest",
     "vertex": "gemini-flash-lite-latest",
     "openrouter": "google/gemini-flash-lite-latest",
     "openai": "gpt-4o-mini",
+    "nvidia": "moonshotai/kimi-k3.1-pro",
     "agy": "agy-default",
 }
 
@@ -144,6 +150,8 @@ def load_dotenv_if_present(extra_env_file: Optional[pathlib.Path] = None) -> Non
 RATE_WINDOW_SECONDS = 60
 DEFAULT_RPM_LIMIT = int(os.environ.get("AI_RPM_LIMIT", "3"))
 DEFAULT_TPM_LIMIT = int(os.environ.get("AI_TPM_LIMIT", "250000"))
+DEFAULT_NVIDIA_RPM_LIMIT = 35
+DEFAULT_NVIDIA_TPM_LIMIT = 2_000_000
 DEFAULT_MODEL_QUOTAS: Dict[str, Dict[str, int]] = {
     "gemini-flash-lite-latest": {"rpm": 14, "tpm": 240_000, "rpd": 490},
     "gemini-3.1-flash-lite": {"rpm": 14, "tpm": 240_000, "rpd": 490},
@@ -151,12 +159,30 @@ DEFAULT_MODEL_QUOTAS: Dict[str, Dict[str, int]] = {
     "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 15},
     "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 15},
     "gemini-4-live": {"rpm": 60, "tpm": 60_000, "rpd": 0},
+    "moonshotai/kimi-k3.1-pro": {"rpm": 35, "tpm": 2_000_000, "rpd": 0},
 }
 
 
 def is_live_model(model: str) -> bool:
     """Return True if *model* uses the Gemini Multimodal Live WebSocket API."""
     return "live" in (model or "").strip().lower()
+
+
+def is_kimi_k3_model(model: str) -> bool:
+    """Return True if *model* is a Kimi K3 / K3.1 Pro model (always-thinking, fixed sampling)."""
+    return "kimi-k3" in (model or "").strip().lower()
+
+
+def _normalize_kimi_reasoning_effort(effort: str) -> str:
+    """Map CLI --effort values to Kimi K3.1 Pro's supported reasoning_effort: low | high | max."""
+    e = (effort or "").strip().lower()
+    if e in ("", "off", "low"):
+        return "low"
+    if e in ("medium", "high"):
+        return "high"
+    if e in ("xhigh", "max"):
+        return "max"
+    return "low"
 DEFAULT_GEMINI_FALLBACK_CHAIN = [
     m.strip()
     for m in os.environ.get(
@@ -184,10 +210,13 @@ def _limits_for_model(
     rpm_override: Optional[int] = None,
     tpm_override: Optional[int] = None,
     rpd_override: Optional[int] = None,
+    provider: str = "",
 ) -> Tuple[int, int, int]:
     profile = DEFAULT_MODEL_QUOTAS.get(str(model or "").strip(), {})
-    rpm = rpm_override if rpm_override is not None else profile.get("rpm", DEFAULT_RPM_LIMIT)
-    tpm = tpm_override if tpm_override is not None else profile.get("tpm", DEFAULT_TPM_LIMIT)
+    default_rpm = DEFAULT_NVIDIA_RPM_LIMIT if provider == "nvidia" else DEFAULT_RPM_LIMIT
+    default_tpm = DEFAULT_NVIDIA_TPM_LIMIT if provider == "nvidia" else DEFAULT_TPM_LIMIT
+    rpm = rpm_override if rpm_override is not None else profile.get("rpm", default_rpm)
+    tpm = tpm_override if tpm_override is not None else profile.get("tpm", default_tpm)
     rpd = rpd_override if rpd_override is not None else profile.get("rpd", 0)
     return max(1, int(rpm)), max(1000, int(tpm)), max(0, int(rpd))
 
@@ -247,9 +276,16 @@ class KeyRotator:
         rpd_limit: Optional[int] = None,
         labels: Optional[Dict[str, str]] = None,
         state_file_override: Optional[str] = None,
+        provider: str = "gemini",
     ):
         self._lock = threading.Lock()
+        self._provider = (provider or "gemini").strip().lower()
         if not keys:
+            if self._provider == "nvidia":
+                raise RuntimeError(
+                    "No NVIDIA API keys configured. "
+                    "Set NVIDIA_API_KEY / NVIDIA_KEY_<N> env vars or pass --api-key / --api-keys."
+                )
             raise RuntimeError(
                 "No Gemini API keys configured. "
                 "Set GEMINI_KEY_<N> / GEMINI_API_KEY env vars or pass --api-keys."
@@ -395,7 +431,7 @@ class KeyRotator:
         now = time.time()
         day_key = _pt_day_key()
         rpm_limit, tpm_limit, rpd_limit = _limits_for_model(
-            model, self._rpm_override, self._tpm_override, self._rpd_override
+            model, self._rpm_override, self._tpm_override, self._rpd_override, provider=self._provider
         )
         soonest_wait: Optional[float] = None
         n = len(keys)
@@ -548,11 +584,13 @@ def make_rotator(
     tpm_limit: Optional[int] = None,
     rpd_limit: Optional[int] = None,
     state_file_override: Optional[str] = None,
+    provider: str = "gemini",
 ) -> KeyRotator:
     """
-    Build a KeyRotator from explicit keys (--api-keys), or GEMINI_KEY_<N> env vars,
-    falling back to GEMINI_API_KEY / GOOGLE_API_KEY.
+    Build a KeyRotator from explicit keys (--api-keys), or GEMINI_KEY_<N> / NVIDIA_KEY_<N>
+    env vars, falling back to GEMINI_API_KEY / GOOGLE_API_KEY / NVIDIA_API_KEY.
     """
+    prov = (provider or "gemini").strip().lower()
     if explicit_keys:
         return KeyRotator(
             explicit_keys,
@@ -560,6 +598,46 @@ def make_rotator(
             tpm_limit=tpm_limit,
             rpd_limit=rpd_limit,
             state_file_override=state_file_override,
+            provider=prov,
+        )
+
+    if prov == "nvidia":
+        env_items = [
+            (k, v.strip())
+            for k, v in os.environ.items()
+            if re.match(r"^NVIDIA_KEY_\d+$", k) and v.strip()
+        ]
+        env_items.sort(key=lambda kv: int(kv[0].rsplit("_", 1)[1]))
+        if env_items:
+            env_keys = [v for _, v in env_items]
+            labels = {v: k for k, v in env_items}
+            return KeyRotator(
+                env_keys,
+                rpm_limit=rpm_limit,
+                tpm_limit=tpm_limit,
+                rpd_limit=rpd_limit,
+                labels=labels,
+                state_file_override=state_file_override,
+                provider=prov,
+            )
+        nv_val = os.environ.get("NVIDIA_API_KEY", "").strip()
+        if nv_val:
+            return KeyRotator(
+                [nv_val],
+                rpm_limit=rpm_limit,
+                tpm_limit=tpm_limit,
+                rpd_limit=rpd_limit,
+                labels={nv_val: "NVIDIA_API_KEY"},
+                state_file_override=state_file_override,
+                provider=prov,
+            )
+        return KeyRotator(
+            [],
+            rpm_limit=rpm_limit,
+            tpm_limit=tpm_limit,
+            rpd_limit=rpd_limit,
+            state_file_override=state_file_override,
+            provider=prov,
         )
 
     env_items = [
@@ -578,6 +656,7 @@ def make_rotator(
             rpd_limit=rpd_limit,
             labels=labels,
             state_file_override=state_file_override,
+            provider=prov,
         )
 
     for fallback_var in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
@@ -590,6 +669,7 @@ def make_rotator(
                 rpd_limit=rpd_limit,
                 labels={val: fallback_var},
                 state_file_override=state_file_override,
+                provider=prov,
             )
 
     return KeyRotator(
@@ -598,6 +678,7 @@ def make_rotator(
         tpm_limit=tpm_limit,
         rpd_limit=rpd_limit,
         state_file_override=state_file_override,
+        provider=prov,
     )
 
 
@@ -1329,6 +1410,7 @@ def resolve_credentials(provider: str, explicit_key: Optional[str]) -> Tuple[str
     gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
     openrouter_key = os.environ.get("OPENROUTER_API_KEY") or ""
     openai_key = os.environ.get("OPENAI_API_KEY") or ""
+    nvidia_key = os.environ.get("NVIDIA_API_KEY") or ""
 
     if prov in ("gemini", "vertex"):
         return prov, gemini_key.strip()
@@ -1336,6 +1418,8 @@ def resolve_credentials(provider: str, explicit_key: Optional[str]) -> Tuple[str
         return prov, openrouter_key.strip()
     if prov == "openai":
         return prov, openai_key.strip()
+    if prov == "nvidia":
+        return prov, nvidia_key.strip()
     if gemini_key:
         return "gemini", gemini_key.strip()
     if openrouter_key:
@@ -1369,6 +1453,32 @@ GEMINI_RESPONSE_SCHEMA = {
     "required": ["items"],
 }
 
+STRICT_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                },
+                "required": ["id", "pairs"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
+
 AGY_JSON_SCHEMA = {
     "type": "object",
     "properties": {
@@ -1391,6 +1501,32 @@ AGY_JSON_SCHEMA = {
         }
     },
     "required": ["items"],
+}
+
+STRICT_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                },
+                "required": ["id", "pairs"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
 }
 
 
@@ -1511,7 +1647,7 @@ def call_llm_batch(
                 provider, api_key, model, payload, system_prompt, timeout, base_url=base_url, effort=effort
             )
         except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")[:400]
+            err_body = (e.read().decode("utf-8", errors="replace")[:400] if getattr(e, "fp", None) is not None else str(e.reason or ""))
             last_err = RuntimeError(f"HTTP {e.code} from {provider} ({model}): {err_body}")
             if e.code in (429, 500, 502, 503, 504) and attempt < max_retries:
                 time.sleep(1.5 * (2 ** attempt))
@@ -1720,6 +1856,32 @@ LIVE_TOOL_SCHEMA: Dict[str, Any] = {
         }
     },
     "required": ["items"],
+}
+
+STRICT_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                },
+                "required": ["id", "pairs"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
 }
 
 
@@ -1942,6 +2104,17 @@ def _call_llm_batch_once(
             effort=effort or "low",
         )
     gemma = is_gemma_model(model)
+
+    if provider == "nvidia":
+        return _call_nvidia_batch_once(
+            api_key=api_key,
+            model=model,
+            payload=payload,
+            system_prompt=system_prompt,
+            timeout=timeout,
+            base_url=base_url,
+            effort=effort or "low",
+        )
 
     if provider in ("gemini", "vertex") and not base_url:
         if provider == "gemini" and is_live_model(model):
@@ -2206,7 +2379,7 @@ def call_gemini_rotated(
             rotator.record_result(key, success=False, error="JSONDecodeError", model=cur_model)
             raise
         except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")[:400]
+            err_body = (e.read().decode("utf-8", errors="replace")[:400] if getattr(e, "fp", None) is not None else str(e.reason or ""))
             err_msg = f"HTTP {e.code}: {err_body}"
             last_err = err_msg
             rotator.record_result(key, success=False, error=err_msg, model=cur_model)
@@ -2257,6 +2430,294 @@ def call_gemini_rotated(
     )
 
 
+def _build_nvidia_request_body(
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str,
+    effort: str = "low",
+    stream: bool = True,
+    use_response_format: bool = True,
+) -> Dict[str, Any]:
+    user_json = json.dumps(payload, ensure_ascii=False)
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_json},
+    ]
+    if is_kimi_k3_model(model):
+        norm_effort = _normalize_kimi_reasoning_effort(effort)
+        max_tokens = 32768 if norm_effort in ("high", "max") else 16384
+        body: Dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "stream": stream,
+            "reasoning_effort": norm_effort,
+        }
+    else:
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": 0.1,
+            "max_tokens": 16384,
+            "stream": stream,
+        }
+        if effort and effort != "off":
+            body["reasoning_effort"] = effort
+    if stream:
+        body["stream_options"] = {"include_usage": True}
+    if use_response_format and not is_gemma_model(model):
+        body["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "inline_nissaya",
+                "strict": True,
+                "schema": STRICT_JSON_SCHEMA,
+            },
+        }
+    return body
+
+
+def _parse_sse_chat_completion(lines_iter: Any) -> Tuple[str, Dict[str, int]]:
+    content_parts: List[str] = []
+    usage: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
+    finish_reason: Optional[str] = None
+    for raw_line in lines_iter:
+        line = (
+            raw_line.decode("utf-8", errors="replace")
+            if isinstance(raw_line, (bytes, bytearray))
+            else str(raw_line)
+        ).strip()
+        if not line or line.startswith(":") or not line.startswith("data:"):
+            continue
+        data_str = line[5:].strip()
+        if data_str == "[DONE]":
+            break
+        chunk = json.loads(data_str)
+        if not isinstance(chunk, dict):
+            continue
+        if chunk.get("error"):
+            raise RuntimeError(f"NVIDIA stream error: {chunk['error']}")
+        u = chunk.get("usage")
+        if isinstance(u, dict):
+            usage["prompt_tokens"] = int(u.get("prompt_tokens", usage["prompt_tokens"]) or 0)
+            usage["completion_tokens"] = int(u.get("completion_tokens", usage["completion_tokens"]) or 0)
+        for ch in chunk.get("choices") or []:
+            if not isinstance(ch, dict):
+                continue
+            delta = ch.get("delta")
+            if isinstance(delta, dict) and isinstance(delta.get("content"), str):
+                content_parts.append(delta["content"])
+            if ch.get("finish_reason"):
+                finish_reason = str(ch["finish_reason"])
+    content = "".join(content_parts)
+    if not content.strip() and finish_reason == "length":
+        raise json.JSONDecodeError("Output truncated (finish_reason=length)", "", 0)
+    return content, usage
+
+
+def _poll_nvidia_async_status(
+    resolved_base: str, req_id: str, api_key: str, timeout: int
+) -> Dict[str, Any]:
+    deadline = time.time() + max(30, int(timeout))
+    status_url = f"{resolved_base}/status/{req_id}"
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    while time.time() < deadline:
+        req = urllib.request.Request(status_url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+        time.sleep(2.0)
+    raise TimeoutError(f"NVIDIA async request {req_id} timed out after {timeout}s")
+
+
+def _call_nvidia_batch_once(
+    api_key: str,
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str,
+    timeout: int,
+    base_url: str = "",
+    effort: str = "low",
+    use_response_format: bool = True,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    resolved_base = (base_url or NVIDIA_BASE_URL).rstrip("/")
+    body = _build_nvidia_request_body(
+        model=model,
+        payload=payload,
+        system_prompt=system_prompt,
+        effort=effort,
+        stream=True,
+        use_response_format=use_response_format,
+    )
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "text/event-stream",
+    }
+    req = urllib.request.Request(
+        f"{resolved_base}/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status == 202:
+            req_id = resp.headers.get("NVCF-REQID", "").strip()
+            if not req_id:
+                raise RuntimeError("NVIDIA API returned 202 Accepted without NVCF-REQID header")
+            raw = _poll_nvidia_async_status(resolved_base, req_id, api_key, timeout)
+            ch0 = (raw.get("choices") or [{}])[0]
+            content = (ch0.get("message") or {}).get("content") or ""
+            if not content.strip() and ch0.get("finish_reason") == "length":
+                raise json.JSONDecodeError("Output truncated (finish_reason=length)", "", 0)
+            u = raw.get("usage", {})
+            usage = {
+                "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
+                "completion_tokens": int(u.get("completion_tokens", 0) or 0),
+            }
+        else:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/event-stream" in ctype:
+                content, usage = _parse_sse_chat_completion(resp)
+            else:
+                raw = json.loads(resp.read().decode("utf-8"))
+                ch0 = (raw.get("choices") or [{}])[0]
+                content = (ch0.get("message") or {}).get("content") or ""
+                if not content.strip() and ch0.get("finish_reason") == "length":
+                    raise json.JSONDecodeError("Output truncated (finish_reason=length)", "", 0)
+                u = raw.get("usage", {})
+                usage = {
+                    "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
+                    "completion_tokens": int(u.get("completion_tokens", 0) or 0),
+                }
+
+    parsed = _parse_json_response(content)
+    if isinstance(parsed, list):
+        items = parsed
+    elif isinstance(parsed, dict):
+        items = parsed.get("items")
+        if not isinstance(items, list):
+            items = next(
+                (v for v in parsed.values() if isinstance(v, list) and (not v or isinstance(v[0], dict))),
+                [],
+            )
+    else:
+        items = []
+    return (items if isinstance(items, list) else []), usage
+
+
+def call_nvidia_rotated(
+    rotator: KeyRotator,
+    model: str,
+    payload: List[Dict[str, Any]],
+    system_prompt: str = SYSTEM_PROMPT,
+    max_retries: int = 8,
+    timeout: int = 180,
+    base_url: str = "",
+    effort: str = "low",
+    log_dir: Optional[pathlib.Path] = None,
+    book_code: str = "",
+    chapter_index: int = 0,
+    once_fn: Optional[Callable[..., Tuple[List[Dict[str, Any]], Dict[str, int]]]] = None,
+    retry_sleep_base: float = 2.5,
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """
+    RPM/TPM-throttled NVIDIA NIM caller with key rotation and jittered retry
+    for transient 503 Overloaded / 429 / network errors.
+    """
+    user_json = json.dumps(payload, ensure_ascii=False)
+    est_tokens = estimate_tokens(user_json) + estimate_tokens(system_prompt)
+    call_fn = once_fn or _call_nvidia_batch_once
+    use_response_format = True
+    last_err = ""
+
+    for attempt in range(max_retries + 1):
+        key = rotator.acquire(est_tokens, model=model)
+        try:
+            items, usage = call_fn(
+                api_key=key,
+                model=model,
+                payload=payload,
+                system_prompt=system_prompt,
+                timeout=timeout,
+                base_url=base_url,
+                effort=effort,
+                use_response_format=use_response_format,
+            )
+            rotator.record_result(key, success=True, model=model)
+            if log_dir is not None:
+                try:
+                    log_dir.mkdir(parents=True, exist_ok=True)
+                    ts = int(time.time() * 1000)
+                    safe_m = re.sub(r"[^\w\-.]", "_", model)
+                    lp = log_dir / f"{book_code}_ch{chapter_index}_{safe_m}_{ts}.json"
+                    lp.write_text(
+                        json.dumps({"model": model, "items": items, "usage": usage}, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+            return items, usage
+        except json.JSONDecodeError as exc:
+            rotator.record_result(key, success=False, error=f"JSONDecodeError: {exc}", model=model)
+            raise
+        except urllib.error.HTTPError as e:
+            err_body = (e.read().decode("utf-8", errors="replace")[:400] if getattr(e, "fp", None) is not None else str(e.reason or ""))
+            last_err = f"HTTP {e.code}: {err_body}"
+            rotator.record_result(key, success=False, error=last_err, model=model)
+            if e.code in (401, 403):
+                rotator.remove(key, reason=last_err, model=model)
+                if rotator.remaining_key_count() == 0:
+                    raise AllKeysExhaustedError(f"All NVIDIA API keys invalid or exhausted ({last_err}).") from e
+                continue
+            if e.code == 422:
+                if use_response_format and "response_format" in err_body.lower():
+                    use_response_format = False
+                    print(
+                        f"[NVIDIA] {model} rejected response_format (422); retrying without json_schema.",
+                        file=sys.stderr,
+                    )
+                    continue
+                raise RuntimeError(f"NVIDIA 422 validation error ({model}): {err_body}") from e
+            if e.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                if ra and ra.strip().isdigit():
+                    delay = float(ra.strip())
+                elif retry_sleep_base <= 0:
+                    delay = 0.0
+                else:
+                    delay = min(30.0, retry_sleep_base * (1.6 ** attempt)) + random.uniform(0.3, 1.5)
+                reason = "Overloaded" if e.code == 503 else ("Rate limited" if e.code == 429 else "Server error")
+                print(
+                    f"[NVIDIA] HTTP {e.code} ({reason}) attempt {attempt + 1}/{max_retries + 1} "
+                    f"— retrying in {delay:.1f}s...",
+                    file=sys.stderr,
+                )
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            raise RuntimeError(f"NVIDIA API error ({model}): {last_err}") from e
+        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, RuntimeError) as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+            rotator.record_result(key, success=False, error=last_err, model=model)
+            if attempt < max_retries:
+                delay = (
+                    0.0
+                    if retry_sleep_base <= 0
+                    else min(30.0, retry_sleep_base * (1.6 ** attempt)) + random.uniform(0.3, 1.5)
+                )
+                print(
+                    f"[NVIDIA] {last_err[:120]} (attempt {attempt + 1}/{max_retries + 1}) — retrying in {delay:.1f}s...",
+                    file=sys.stderr,
+                )
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            raise RuntimeError(f"NVIDIA call failed after {max_retries + 1} attempts: {last_err}") from exc
+
+    raise RuntimeError(f"NVIDIA call exhausted retry attempts on {book_code} ch{chapter_index}: {last_err}")
+
+
 def _is_quota_or_auth_error(err: Exception) -> bool:
     if isinstance(err, AllKeysExhaustedError):
         return True
@@ -2264,6 +2725,8 @@ def _is_quota_or_auth_error(err: Exception) -> bool:
     return (
         "AllKeysExhaustedError" in msg
         or "All Gemini" in msg
+        or "All NVIDIA" in msg
+        or "NVIDIA API key" in msg
         or "RESOURCE_EXHAUSTED" in msg
         or "Individual quota reached" in msg
         or "Authentication required" in msg
@@ -2386,6 +2849,33 @@ def align_chapter_with_ai(
                 wait_for_rpd_reset=wait_for_rpd_reset,
             )
         caller = _rotated_caller
+    elif rotator is not None and provider == "nvidia":
+        def _nvidia_rotated_caller(
+            provider: str,
+            api_key: str,
+            model: str,
+            payload: List[Dict[str, Any]],
+            system_prompt: str = SYSTEM_PROMPT,
+            max_retries: int = 8,
+            base_url: str = "",
+            effort: str = "low",
+            timeout: int = 180,
+            **_: Any,
+        ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+            return call_nvidia_rotated(
+                rotator=rotator,
+                model=model,
+                payload=payload,
+                system_prompt=system_prompt,
+                max_retries=max_retries,
+                timeout=timeout,
+                base_url=base_url,
+                effort=effort,
+                log_dir=log_dir,
+                book_code=book_code,
+                chapter_index=chapter_index,
+            )
+        caller = _nvidia_rotated_caller
     else:
         caller = call_llm_batch
 
@@ -3300,6 +3790,127 @@ def run_self_test() -> int:
         "items": [{"id": "p1", "pairs": [["a", "b"]]}]
     }
 
+    # 10. NVIDIA NIM (moonshotai/kimi-k3.1-pro) payload, SSE parser, rotator & retry tests
+    assert DEFAULT_MODELS["nvidia"] == "moonshotai/kimi-k3.1-pro"
+    assert DEFAULT_MODEL_QUOTAS["moonshotai/kimi-k3.1-pro"] == {"rpm": 35, "tpm": 2_000_000, "rpd": 0}
+    assert is_kimi_k3_model("moonshotai/kimi-k3.1-pro") is True
+    assert is_kimi_k3_model("gpt-4o-mini") is False
+    assert _normalize_kimi_reasoning_effort("off") == "low"
+    assert _normalize_kimi_reasoning_effort("low") == "low"
+    assert _normalize_kimi_reasoning_effort("medium") == "high"
+    assert _normalize_kimi_reasoning_effort("high") == "high"
+    assert _normalize_kimi_reasoning_effort("xhigh") == "max"
+    assert _normalize_kimi_reasoning_effort("max") == "max"
+
+    kimi_body_low = _build_nvidia_request_body(
+        "moonshotai/kimi-k3.1-pro", [{"id": "p1", "pali": "tena", "trans": "at that"}], "sys", effort="off"
+    )
+    assert kimi_body_low["model"] == "moonshotai/kimi-k3.1-pro"
+    assert kimi_body_low["reasoning_effort"] == "low"
+    assert kimi_body_low["max_tokens"] == 16384
+    assert kimi_body_low["stream"] is True
+    assert kimi_body_low["stream_options"] == {"include_usage": True}
+    assert "temperature" not in kimi_body_low
+    assert "top_p" not in kimi_body_low
+    assert "chat_template_kwargs" not in kimi_body_low
+    assert kimi_body_low["response_format"]["json_schema"]["strict"] is True
+
+    kimi_body_high = _build_nvidia_request_body(
+        "moonshotai/kimi-k3.1-pro", [{"id": "p1"}], "sys", effort="high"
+    )
+    assert kimi_body_high["reasoning_effort"] == "high"
+    assert kimi_body_high["max_tokens"] == 32768
+
+    sse_lines = [
+        b'data: {"choices":[{"delta":{"role":"assistant","reasoning_content":"thinking..."}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"{\\"items\\":[{\\"id\\":\\"p1\\","}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"\\"pairs\\":[[\\"hi\\",\\"tena\\"]]}]}"},"finish_reason":"stop"}]}\n',
+        b'data: {"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":12}}\n',
+        b"data: [DONE]\n",
+    ]
+    sse_content, sse_usage = _parse_sse_chat_completion(sse_lines)
+    assert json.loads(sse_content) == {"items": [{"id": "p1", "pairs": [["hi", "tena"]]}]}
+    assert sse_usage == {"prompt_tokens": 40, "completion_tokens": 12}
+
+    sse_trunc_caught = False
+    try:
+        _parse_sse_chat_completion([
+            b'data: {"choices":[{"delta":{"reasoning_content":"long..."},"finish_reason":"length"}]}\n',
+            b"data: [DONE]\n",
+        ])
+    except json.JSONDecodeError:
+        sse_trunc_caught = True
+    assert sse_trunc_caught is True
+
+    sse_err_caught = False
+    try:
+        _parse_sse_chat_completion([b'data: {"error":{"message":"overloaded"}}\n'])
+    except RuntimeError:
+        sse_err_caught = True
+    assert sse_err_caught is True
+
+    with tempfile.TemporaryDirectory(prefix="nvidia_selftest_") as nv_dir:
+        nv_state = str(pathlib.Path(nv_dir) / "nv_state.json")
+        saved_nv_env = {k: os.environ.get(k) for k in ("NVIDIA_KEY_1", "NVIDIA_KEY_2", "NVIDIA_API_KEY")}
+        try:
+            os.environ["NVIDIA_KEY_2"] = "nv-k2"
+            os.environ["NVIDIA_KEY_1"] = "nv-k1"
+            os.environ["NVIDIA_API_KEY"] = "nv-fallback"
+            assert resolve_credentials("nvidia", "") == ("nvidia", "nv-fallback")
+            nv_rot = make_rotator([], state_file_override=nv_state, provider="nvidia")
+            assert nv_rot._keys == ["nv-k1", "nv-k2"]
+        finally:
+            for k, v in saved_nv_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        # Transient 503 + 429 retries without removing key
+        nv_rot2 = KeyRotator(["nv-valid"], rpm_limit=60, tpm_limit=1_000_000, state_file_override=nv_state, provider="nvidia")
+        nv_calls = {"n": 0}
+
+        def mock_nv_once(api_key, model, payload, system_prompt, timeout, base_url, effort, use_response_format):
+            import io
+            nv_calls["n"] += 1
+            if nv_calls["n"] == 1:
+                raise urllib.error.HTTPError("https://integrate.api.nvidia.com/v1/chat/completions", 503, "Overloaded", {}, io.BytesIO(b"Overloaded"))
+            if nv_calls["n"] == 2:
+                raise urllib.error.HTTPError("https://integrate.api.nvidia.com/v1/chat/completions", 429, "Rate limit", {}, io.BytesIO(b"Rate limit"))
+            return [{"id": "p1", "pairs": [["ok", "tena"]]}], {"prompt_tokens": 10, "completion_tokens": 5}
+
+        nv_items, nv_usage = call_nvidia_rotated(
+            rotator=nv_rot2,
+            model="moonshotai/kimi-k3.1-pro",
+            payload=[{"id": "p1"}],
+            max_retries=3,
+            once_fn=mock_nv_once,
+            retry_sleep_base=0.0,
+        )
+        assert nv_calls["n"] == 3 and nv_rot2.remaining_key_count() == 1
+        assert nv_items == [{"id": "p1", "pairs": [["ok", "tena"]]}] and nv_usage["prompt_tokens"] == 10
+
+        # 401 removes invalid key
+        nv_rot3 = KeyRotator(["nv-bad"], rpm_limit=60, tpm_limit=1_000_000, state_file_override=nv_state, provider="nvidia")
+
+        def mock_nv_401(api_key, model, payload, system_prompt, timeout, base_url, effort, use_response_format):
+            import io
+            raise urllib.error.HTTPError("https://integrate.api.nvidia.com/v1/chat/completions", 401, "Unauthorized", {}, io.BytesIO(b"Unauthorized"))
+
+        nv_401_caught = False
+        try:
+            call_nvidia_rotated(
+                rotator=nv_rot3,
+                model="moonshotai/kimi-k3.1-pro",
+                payload=[{"id": "p1"}],
+                max_retries=1,
+                once_fn=mock_nv_401,
+                retry_sleep_base=0.0,
+            )
+        except AllKeysExhaustedError:
+            nv_401_caught = True
+        assert nv_401_caught is True and nv_rot3.remaining_key_count() == 0
+
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
 
@@ -3328,13 +3939,13 @@ def main() -> int:
     parser.add_argument("--lang", default="en", help="Language code or comma-separated codes (e.g. en,vi)")
     parser.add_argument("--para-start", type=int, default=None, help="Optional starting paragraph index")
     parser.add_argument("--para-end", type=int, default=None, help="Optional ending paragraph index")
-    parser.add_argument("--provider", choices=["gemini", "vertex", "openrouter", "openai", "agy"], default=DEFAULT_PROVIDER)
+    parser.add_argument("--provider", choices=["gemini", "vertex", "openrouter", "openai", "nvidia", "agy"], default=DEFAULT_PROVIDER)
     parser.add_argument("--model", default="", help="Single model name (overrides fallback chain)")
     parser.add_argument("--models", default="", help="Comma-separated Gemini fallback model chain")
-    parser.add_argument("--effort", choices=["off", "low", "medium", "high", "xhigh", "max"], default="low", help="Reasoning effort for --provider agy or local --base-url servers (default: low)")
-    parser.add_argument("--timeout", type=int, default=120, help="Per-request HTTP timeout in seconds (default: 120; use 600 for local Colab llama-server)")
+    parser.add_argument("--effort", choices=["off", "low", "medium", "high", "xhigh", "max"], default="low", help="Reasoning effort for --provider agy, --provider nvidia (low/high/max), or local --base-url servers (default: low)")
+    parser.add_argument("--timeout", type=int, default=None, help="Per-request HTTP timeout in seconds (default: 180 for nvidia, 120 otherwise; use 600 for local Colab llama-server)")
     parser.add_argument("--api-key", default="", help="Single explicit API key")
-    parser.add_argument("--api-keys", default="", help="Comma-separated Gemini API keys (overrides GEMINI_KEY_<N>)")
+    parser.add_argument("--api-keys", default="", help="Comma-separated API keys (overrides GEMINI_KEY_<N> / NVIDIA_KEY_<N>)")
     parser.add_argument("--rpm-limit", type=int, default=None, help="Override per-key RPM limit (default: per-model free-tier profile)")
     parser.add_argument("--tpm-limit", type=int, default=None, help="Override per-key TPM limit (default: per-model free-tier profile)")
     parser.add_argument("--rpd-limit", type=int, default=None, help="Override per-key RPD limit (default: per-model free-tier profile)")
@@ -3343,7 +3954,7 @@ def main() -> int:
     parser.add_argument("--base-url", default="", help="Optional custom OpenAI-compatible base URL (e.g. http://localhost:11434/v1 for local Ollama/vLLM)")
     parser.add_argument("--batch-size", type=int, default=10, help="Sentences per AI API call (default: 10)")
     parser.add_argument("--workers", type=int, default=1, help="Concurrent chapter workers (default: 1)")
-    parser.add_argument("--max-retries", type=int, default=3, help="Max retries on 429/5xx errors")
+    parser.add_argument("--max-retries", type=int, default=None, help="Max retries on 429/5xx errors (default: 8 for nvidia, 3 otherwise)")
     parser.add_argument("--force", "--overwrite", dest="force", action="store_true", help="Re-align even if already stored in inline_nissaya.db")
     parser.add_argument("--dry-run", action="store_true", help="Estimate chapters, sentences, tokens, and cost without API calls")
     parser.add_argument("--status", action="store_true", help="Show summary of aligned data in inline_nissaya.db")
@@ -3479,7 +4090,12 @@ def main() -> int:
         print(f"  Estimated API calls: {est_batches} (batch_size={args.batch_size})")
         print(f"  Estimated tokens   : ~{est_in_tok:,} input / ~{est_out_tok:,} output")
         print(f"  Est. Flash-Lite USD: ~${est_usd_rt:.4f} real-time  |  ~${est_usd_batch:.4f} Gemini Batch API (50% off)")
+        if args.provider == "nvidia":
+            print(f"  NVIDIA NIM free    : $0.00 (up to 40 RPM, unlimited RPD on {args.model or DEFAULT_MODELS['nvidia']})")
         return 0
+
+    effective_timeout = args.timeout if args.timeout is not None else (180 if args.provider == "nvidia" else 120)
+    effective_max_retries = args.max_retries if args.max_retries is not None else (8 if args.provider == "nvidia" else 3)
 
     rotator: Optional[KeyRotator] = None
     model_pool: Optional[ModelPool] = None
@@ -3509,6 +4125,33 @@ def main() -> int:
         model_pool = ModelPool(chain)
         model = chain[0]
         api_key = "rotated"
+        effort = ""
+    elif provider == "nvidia":
+        explicit_keys = [
+            k.strip() for k in (args.api_keys or args.api_key).split(",") if k.strip()
+        ]
+        try:
+            rotator = make_rotator(
+                explicit_keys,
+                rpm_limit=args.rpm_limit,
+                tpm_limit=args.tpm_limit,
+                rpd_limit=args.rpd_limit,
+                provider="nvidia",
+            )
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        model = args.model or DEFAULT_MODELS["nvidia"]
+        api_key = "rotated"
+        if is_kimi_k3_model(model):
+            if args.effort == "off":
+                print(
+                    f"[NVIDIA] {model} always uses thinking mode; mapping --effort off -> low.",
+                    file=sys.stderr,
+                )
+            effort = _normalize_kimi_reasoning_effort(args.effort)
+        else:
+            effort = args.effort
     else:
         provider, api_key = resolve_credentials(args.provider, args.api_key)
         if provider == "agy":
@@ -3523,27 +4166,31 @@ def main() -> int:
             )
             return 1
         model = args.model or DEFAULT_MODELS.get(provider, DEFAULT_MODELS["gemini"])
+        effort = args.effort if (provider == "agy" or args.base_url) else ""
 
-    effort = args.effort if (provider == "agy" or args.base_url) else ""
     out_conn = init_inline_nissaya_db(out_db_path)
     dpd_lookup = DpdGlossaryLookup(args.db_dir)
     db_lock = threading.Lock()
 
     t0 = time.time()
     effort_info = f", effort={effort}" if effort else ""
-    rot_info = (
-        f", keys={rotator.remaining_key_count()}, models={model_pool.remaining()}"
-        if rotator and model_pool
-        else ""
-    )
+    if rotator and model_pool:
+        rot_info = f", keys={rotator.remaining_key_count()}, models={model_pool.remaining()}"
+    elif rotator:
+        rot_info = f", keys={rotator.remaining_key_count()}"
+    else:
+        rot_info = ""
     print(
         f"Aligning {len(targets)} chapter(s) -> {out_db_path} "
         f"[provider={provider}, model={model}{effort_info}{rot_info}, batch={args.batch_size}, workers={args.workers}, dpd_glossary={'on' if dpd_lookup.enabled else 'off'}]"
     )
     if rotator and model_pool:
         for mname in model_pool.remaining():
-            mrpm, mtpm, mrpd = _limits_for_model(mname, args.rpm_limit, args.tpm_limit, args.rpd_limit)
+            mrpm, mtpm, mrpd = _limits_for_model(mname, args.rpm_limit, args.tpm_limit, args.rpd_limit, provider=provider)
             print(f"  [quota-profile] {mname:<26} RPM={mrpm:<3} TPM={mtpm:<7} RPD={mrpd or 'unlimited'}")
+    elif rotator:
+        mrpm, mtpm, mrpd = _limits_for_model(model, args.rpm_limit, args.tpm_limit, args.rpd_limit, provider=provider)
+        print(f"  [quota-profile] {model:<26} RPM={mrpm:<3} TPM={mtpm:<7} RPD={mrpd or 'unlimited'}")
 
     totals = {
         "aligned_chaps": 0,
@@ -3572,7 +4219,7 @@ def main() -> int:
             force=args.force,
             para_start=args.para_start,
             para_end=args.para_end,
-            max_retries=args.max_retries,
+            max_retries=effective_max_retries,
             dpd_lookup=dpd_lookup,
             base_url=args.base_url,
             effort=effort,
@@ -3580,7 +4227,7 @@ def main() -> int:
             model_pool=model_pool,
             log_dir=args.log_dir,
             wait_for_rpd_reset=args.wait_for_rpd_reset,
-            timeout=args.timeout,
+            timeout=effective_timeout,
         )
 
     workers = max(1, min(16, int(args.workers or 1)))
