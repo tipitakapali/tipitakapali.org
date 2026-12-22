@@ -27,6 +27,30 @@ const BIT_JA = 1 << 14;
 const MAX_QUERY_CACHE = 256;
 const MAX_NISSAYA_CACHE = 64;
 
+const LEXICAL_STOP_WORDS = new Set([
+  'about', 'after', 'also', 'been', 'before', 'being', 'between', 'both', 'could',
+  'does', 'doing', 'during', 'each', 'from', 'have', 'having', 'here', 'into',
+  'just', 'like', 'many', 'more', 'most', 'much', 'must', 'neither', 'only',
+  'other', 'over', 'same', 'should', 'some', 'such', 'than', 'that', 'their',
+  'them', 'then', 'there', 'these', 'they', 'this', 'those', 'through', 'tight',
+  'under', 'until', 'very', 'what', 'when', 'where', 'which', 'while', 'with',
+  'would', 'story', 'sutta', 'discourse', 'buddha', 'monk', 'monks', 'teaching',
+  'explain', 'find', 'tell', 'give', 'show', 'what', 'loose', 'handing',
+]);
+
+function foldDiacritics(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function extractDistinctiveTerms(query) {
+  const folded = foldDiacritics(query);
+  const raw = folded.split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !LEXICAL_STOP_WORDS.has(t));
+  return Array.from(new Set(raw)).slice(0, 12);
+}
+
 let _getDbTipitaka = null;
 let _resolveDbPath = null;
 let _getTranslationDb = null;
@@ -347,7 +371,8 @@ async function semanticSearch({
 
   const { collectionMask, layerMask } = buildFilterMasks({ categories, nikayas, pitaka, layer });
   const kLimit = Math.max(1, Math.min(25, Number(limit) || 10));
-  const candLimit = Math.min(60, Math.max(24, kLimit * 3));
+  const terms = extractDistinctiveTerms(cleanQuery);
+  const candLimit = Math.min(80, Math.max(terms.length > 0 ? 48 : 24, kLimit * 4));
 
   const N = _chunkCount;
   const D = _dim;
@@ -356,18 +381,7 @@ async function semanticSearch({
   const invScale = 1.0 / (127.0 * 127.0);
   const applyLayerTiebreak = layerMask === 0;
 
-  const topIds = new Int32Array(candLimit);
-  const topScores = new Float64Array(candLimit);
-  topIds.fill(-1);
-  topScores.fill(-1e9);
-  let minIdx = 0;
-  let minScore = -1e9;
-
-  for (let i = 0; i < N; i++) {
-    const tag = tags[i];
-    if (collectionMask !== 0 && (tag & collectionMask) === 0) continue;
-    if (layerMask !== 0 && (tag & layerMask) === 0) continue;
-
+  const scoreVectorAt = (i) => {
     const base = i * D;
     let dot = 0;
     for (let j = 0; j < D; j += 8) {
@@ -381,12 +395,27 @@ async function semanticSearch({
         vecs[base + j + 6] * qVec[j + 6] +
         vecs[base + j + 7] * qVec[j + 7];
     }
-
     let score = dot * invScale;
     if (applyLayerTiebreak) {
-      if (tag & BIT_MULA) score += 0.015;
-      else if (tag & BIT_ATTHA) score += 0.005;
+      if (tags[i] & BIT_MULA) score += 0.008;
+      else if (tags[i] & BIT_ATTHA) score += 0.004;
     }
+    return score;
+  };
+
+  const topIds = new Int32Array(candLimit);
+  const topScores = new Float64Array(candLimit);
+  topIds.fill(-1);
+  topScores.fill(-1e9);
+  let minIdx = 0;
+  let minScore = -1e9;
+
+  for (let i = 0; i < N; i++) {
+    const tag = tags[i];
+    if (collectionMask !== 0 && (tag & collectionMask) === 0) continue;
+    if (layerMask !== 0 && (tag & layerMask) === 0) continue;
+
+    const score = scoreVectorAt(i);
 
     if (score > minScore) {
       topIds[minIdx] = i;
@@ -404,15 +433,38 @@ async function semanticSearch({
     }
   }
 
-  const ranked = [];
+  const candMap = new Map();
   for (let k = 0; k < candLimit; k++) {
     if (topIds[k] >= 0) {
-      ranked.push({ id: topIds[k], score: topScores[k] });
+      candMap.set(topIds[k], topScores[k]);
     }
   }
-  ranked.sort((a, b) => b.score - a.score);
 
-  const results = [];
+  // Inject title-matched chunks for distinctive proper nouns / Pāḷi titles (e.g. kukkutamitta)
+  const titleTokens = terms.filter((t) => t.length >= 6).slice(0, 3);
+  if (titleTokens.length > 0 && _semanticDb) {
+    try {
+      const stmtTitle = _semanticDb.prepare('SELECT chunk_id FROM chunks WHERE LOWER(title) LIKE ? LIMIT 12');
+      for (const tok of titleTokens) {
+        for (const r of stmtTitle.all(`%${tok}%`)) {
+          const cid = r.chunk_id;
+          const tag = tags[cid];
+          if (collectionMask !== 0 && (tag & collectionMask) === 0) continue;
+          if (layerMask !== 0 && (tag & layerMask) === 0) continue;
+          if (!candMap.has(cid)) {
+            candMap.set(cid, scoreVectorAt(cid));
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const ranked = Array.from(candMap.entries())
+    .map(([id, score]) => ({ id, score }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 40);
+
+  const hydrated = [];
   const seen = new Set();
   for (const cand of ranked) {
     const row = _stmtChunkById.get(cand.id);
@@ -429,6 +481,24 @@ async function semanticSearch({
       row.para_end,
       langs
     );
+
+    let finalScore = cand.score;
+    if (terms.length > 0) {
+      const foldedTitle = foldDiacritics(row.title || '');
+      const foldedBody = foldDiacritics(`${pali} ${translations.en || ''}`);
+      let titleHits = 0;
+      let bodyHits = 0;
+      for (const t of terms) {
+        if (foldedTitle.includes(t)) titleHits++;
+        if (foldedBody.includes(t)) bodyHits++;
+      }
+      finalScore += Math.min(0.10, titleHits * 0.04);
+      finalScore += Math.min(0.06, bodyHits * 0.015);
+      if (bodyHits >= Math.max(2, Math.ceil(terms.length * 0.5))) {
+        finalScore += 0.03;
+      }
+    }
+
     const nissaya = getInlineNissayaSnippet({
       bookCode: row.book_code,
       chapterIndex: row.chapter_index,
@@ -439,7 +509,7 @@ async function semanticSearch({
     });
 
     const citationRef = `[${row.book_code}:c${row.chapter_index}:p${row.para_start}]`;
-    results.push({
+    hydrated.push({
       book_code: row.book_code,
       book_title: bMeta.title,
       category: bMeta.category,
@@ -452,7 +522,7 @@ async function semanticSearch({
       para_index: row.para_start,
       para_end: row.para_end,
       para_num: row.para_num || String(row.para_start),
-      score: Number(cand.score.toFixed(4)),
+      score: Number(finalScore.toFixed(4)),
       citation_ref: citationRef,
       url: `/book/${row.book_code}/${row.chapter_index}#para${row.para_start}`,
       pali,
@@ -460,9 +530,10 @@ async function semanticSearch({
       ...(nissaya ? { inline_nissaya: nissaya } : {}),
       _isFull: true,
     });
-
-    if (results.length >= kLimit) break;
   }
+
+  hydrated.sort((a, b) => b.score - a.score);
+  const results = hydrated.slice(0, kLimit);
 
   return {
     success: true,

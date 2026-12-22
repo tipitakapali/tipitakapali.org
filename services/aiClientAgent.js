@@ -829,11 +829,12 @@ Analyze the user's research question and return STRICTLY valid JSON:
 5. "key_terms_for_bold_def": up to 3 single-word Pāḷi headwords to look up in our 387k pre-indexed canonical bold definitions (e.g. ["saṅkhāra", "mettā"])
 6. "canonical_pali_terms": flat list of primary Pāḷi terms in Roman IAST
 7. "pali_stems": flat list of Pāḷi prefix stems ending in "*"
-8. "target_sutta_names": specific suttas likely relevant (e.g. ["Āghātapaṭivinaya Sutta (AN 5.161)", "Kakacūpama Sutta (MN 21)"])
-9. "recommended_locations": { "categories": [], "nikayas": [], "books": [] } — leave empty arrays unless the inquiry explicitly targets a specific Piṭaka (vinaya/sutta/abhidhamma) or Nikāya (dn/mn/sn/an/kn/dhp/ja)
-10. "translation_languages": ["en"] plus the user's detected_language if supported (e.g. ["en", "vi"] or ["en", "my"])
-11. "initial_search_strategy": 2–4 concise research steps
-12. "user_facing_summary": 1–2 concise sentences explaining how Ani broke down the question and what canonical texts will be investigated.
+8. "target_sutta_names": specific suttas, commentary stories (vatthus), Jātakas, or Vinaya rules likely relevant — use your own Theravāda Canon knowledge even if the user only describes a story/simile without naming it or has typos (e.g. "đắt thánh" = "đắc thánh", hunter + sotāpanna wife handing bow & arrows -> ["Kukkuṭamittanesādavatthu", "Dhp 124"]).
+9. "semantic_query": concise, information-dense English + key Pāḷi search query tailored for our 217-book semantic vector index (e.g. "Kukkuṭamitta hunter stream-enterer wife handing bow and arrows Dhammapada 124").
+10. "recommended_locations": { "categories": [], "nikayas": [], "books": [] } — leave empty arrays unless the inquiry explicitly targets a specific Piṭaka (vinaya/sutta/abhidhamma/atthakatha) or Nikāya (dn/mn/sn/an/kn/dhp/ja); for commentary stories (like Dhammapada/Jātaka stories), include "atthakatha" or leave empty.
+11. "translation_languages": ["en"] plus the user's detected_language if supported (e.g. ["en", "vi"] or ["en", "my"])
+12. "initial_search_strategy": 2–4 concise research steps
+13. "user_facing_summary": 1–2 concise sentences explaining how Ani broke down the question and what canonical texts will be investigated.
 
 ${recentCtx ? `Recent conversation context:\n${recentCtx}\n\n` : ""}User Inquiry: "${userQuery}"`;
 }
@@ -871,26 +872,30 @@ export function mergeUnderstandingWithLocal(aiUnd, localUnd, userQuery) {
     .map(normalizeGroup)
     .filter((g) => g.pali_terms.length > 0 || g.pali_stems.length > 0 || g.english_keywords.length > 0 || (g.local_keywords?.length || 0) > 0);
 
-  // Merge AI concept groups with any non-overlapping local concept groups (up to 4)
+  // Merge AI concept groups with any non-overlapping local concept groups (up to 4),
+  // but do NOT pollute clean LLM decomposition with noisy heuristic_general fallback tokens.
   const conceptGroups = [...aiGroups];
-  const groupTokens = (g) => new Set([
-    g.concept.toLowerCase(),
-    ...g.pali_terms.map((t) => t.toLowerCase()),
-    ...g.pali_stems.map((s) => s.toLowerCase()),
-    ...g.english_keywords.map((e) => e.toLowerCase()),
-  ]);
-  for (const lg of localGroups) {
-    if (conceptGroups.length >= 4) break;
-    const lToks = groupTokens(lg);
-    const overlaps = conceptGroups.some((existing) => {
-      const eToks = groupTokens(existing);
-      for (const tok of lToks) {
-        if (tok.length >= 3 && eToks.has(tok)) return true;
+  const allowLocalMerge = aiGroups.length === 0 || local.source !== "heuristic_general";
+  if (allowLocalMerge) {
+    const groupTokens = (g) => new Set([
+      g.concept.toLowerCase(),
+      ...g.pali_terms.map((t) => t.toLowerCase()),
+      ...g.pali_stems.map((s) => s.toLowerCase()),
+      ...g.english_keywords.map((e) => e.toLowerCase()),
+    ]);
+    for (const lg of localGroups) {
+      if (conceptGroups.length >= 4) break;
+      const lToks = groupTokens(lg);
+      const overlaps = conceptGroups.some((existing) => {
+        const eToks = groupTokens(existing);
+        for (const tok of lToks) {
+          if (tok.length >= 3 && eToks.has(tok)) return true;
+        }
+        return false;
+      });
+      if (!overlaps) {
+        conceptGroups.push(lg);
       }
-      return false;
-    });
-    if (!overlaps) {
-      conceptGroups.push(lg);
     }
   }
   conceptGroups.splice(4);
@@ -898,7 +903,7 @@ export function mergeUnderstandingWithLocal(aiUnd, localUnd, userQuery) {
   const canonicalTerms = Array.from(new Set([
     ...(Array.isArray(base.canonical_pali_terms) ? base.canonical_pali_terms : []),
     ...conceptGroups.flatMap((g) => g.pali_terms),
-    ...(Array.isArray(local.canonical_pali_terms) ? local.canonical_pali_terms : []),
+    ...(allowLocalMerge && Array.isArray(local.canonical_pali_terms) ? local.canonical_pali_terms : []),
   ])).filter(Boolean).slice(0, 12);
 
   const paliStems = Array.from(new Set([
@@ -960,6 +965,7 @@ export function mergeUnderstandingWithLocal(aiUnd, localUnd, userQuery) {
       : (local.needs_bold_definitions !== undefined ? Boolean(local.needs_bold_definitions) : keyTermsForBoldDef.length > 0),
     key_terms_for_bold_def: keyTermsForBoldDef,
     target_sutta_names: targetSuttas,
+    semantic_query: String(base.semantic_query || "").trim() || userQuery,
     recommended_locations: recLoc,
     default_sutta_para: local.default_sutta_para ?? base.default_sutta_para ?? null,
     translation_languages: transLangs,
@@ -1054,8 +1060,16 @@ export function buildEvidenceContextBlock(allCollectedEvidence) {
       const heading = p.sutta_title || p.chapter_title || p.book_title || p.book_code;
       const conceptTag = p.matched_concepts?.length ? ` • Concepts: ${p.matched_concepts.join(", ")}` : "";
       evidenceContext += `#### ${heading} §${p.para_num || p.para_index} ${cite}${conceptTag}:\n`;
-      const paliBody = p.pali || p.text || p.snippet || "";
-      if (paliBody) evidenceContext += `> Pāḷi: "${String(paliBody).slice(0, 650)}"\n`;
+      const paliBody = p.pali || (!p.source_type?.startsWith("translation") ? p.text : "") || "";
+      if (paliBody) {
+        evidenceContext += `> Pāḷi: "${String(paliBody).slice(0, 650)}"\n`;
+      } else if (p.snippet) {
+        const cleanSnip = String(p.snippet).replace(/<[^>]+>/g, "").slice(0, 500);
+        const snipLabel = p.source_type?.startsWith("translation")
+          ? `Translation [${p.lang || "en"}] Excerpt`
+          : "Excerpt";
+        evidenceContext += `> ${snipLabel}: "${cleanSnip}"\n`;
+      }
       if (p.translations && typeof p.translations === "object") {
         for (const [lang, txt] of Object.entries(p.translations)) {
           if (txt) evidenceContext += `> Translation [${lang}]: "${String(txt).slice(0, 600)}"\n`;
@@ -1607,7 +1621,7 @@ export async function runClientAiAgent({
               contents: [{ role: "user", parts: [{ text: understandingPrompt }] }],
               generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 4096 },
             },
-            thinkingLevel: "minimal",
+            thinkingLevel: "low",
             signal,
             timeoutMs: 35000,
             maxRetries: 1,
@@ -1695,11 +1709,26 @@ export async function runClientAiAgent({
         },
       });
     }
+    bootstrapSpecs.push({
+      name: "semantic_search",
+      args: {
+        query: understanding.semantic_query || userQuery,
+        categories: understanding.recommended_locations?.categories || [],
+        nikayas: understanding.recommended_locations?.nikayas || [],
+        langs: targetLangs,
+        limit: 8,
+      },
+    });
     if (understanding.target_sutta_names?.length > 0) {
-      bootstrapSpecs.push({
-        name: "search_sections",
-        args: { query: understanding.target_sutta_names[0].replace(/\s*\(.*?\)/, "").trim() },
-      });
+      for (const sName of understanding.target_sutta_names.slice(0, 2)) {
+        const cleanName = sName.replace(/\s*\(.*?\)/, "").trim();
+        if (cleanName) {
+          bootstrapSpecs.push({
+            name: "search_sections",
+            args: { query: cleanName },
+          });
+        }
+      }
     }
     if (understanding.needs_bold_definitions && understanding.key_terms_for_bold_def?.length > 0) {
       bootstrapSpecs.push({
@@ -1782,7 +1811,7 @@ export async function runClientAiAgent({
 - Key Terms for Bold Definitions: ${(understanding.key_terms_for_bold_def || []).join(", ") || "None"}
 Read full Pāḷi paragraphs & translations for the strongest candidate citations using get_paragraph_content_batch (or get_sentences for verse/sentence precision), consult get_commentaries / get_dictionary_batch if needed, and call final_answer promptly once verified.`;
 
-    const maxIterations = 5;
+    const maxIterations = 3;
     let iterations = 0;
     let toolsDone = false;
 
@@ -1796,6 +1825,7 @@ Read full Pāḷi paragraphs & translations for the strongest candidate citation
           name === "get_bold_definitions" ||
           name === "get_bold_definitions_batch" ||
           name === "search_concepts" ||
+          name === "semantic_search" ||
           name === "search_tipitaka") &&
         !next.langs
       ) {

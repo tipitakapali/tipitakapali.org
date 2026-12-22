@@ -84,3 +84,27 @@ test('semanticSearch respects categories=[vinaya, mula] filter and hydrates inli
     assert.match(r.citation_ref, /^\[vin\d+m\d*\.mul:c\d+:p\d+\]$/);
   }
 });
+
+test('hybrid semanticSearch ranks Kukkuṭamittanesādavatthu (s0502a.att) for Kukkuṭamitta story query', async () => {
+  const res = await semanticSearch({
+    query: 'Kukkuṭamitta hunter stream-enterer wife handing bow and arrows Dhammapada 124',
+    langs: ['en', 'vi'],
+    limit: 8,
+  });
+  assert.equal(res.success, true);
+  assert.ok(
+    res.results.some((r) => r.book_code === 's0502a.att' && r.para_index >= 2139 && r.para_index <= 2155),
+    `Expected s0502a.att Kukkuṭamittanesādavatthu in top 8, got: ${res.results.map((r) => `${r.book_code}:p${r.para_index}`).join(', ')}`
+  );
+});
+
+test('heuristicQueryUnderstanding does not emit Vietnamese stopwords or chopped stems as Pāḷi/English terms', () => {
+  const { heuristicQueryUnderstanding } = require(path.join(ROOT, 'server_api', 'aiQueryUnderstanding.js'));
+  const und = heuristicQueryUnderstanding('Tìm cho tôi câu chuyện vị nữ cư sĩ (đã đắt thánh) đưa cung tên cho gã săn bắn');
+  assert.equal(und.detected_language, 'vi');
+  assert.ok(!und.canonical_pali_terms.includes('Tìm'));
+  assert.ok(!und.canonical_pali_terms.includes('cho'));
+  assert.ok(!und.canonical_pali_terms.includes('tôi'));
+  assert.ok(!und.english_keywords.includes('chuy'));
+  assert.ok(!und.english_keywords.includes('cung'));
+});

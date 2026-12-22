@@ -3710,6 +3710,16 @@ Execute this strategy systematically. Use search_concepts with the concept group
     }
 
     if (allCollectedEvidence.passages.length === 0) {
+      const sRes = await aiSemanticSearch({ query: userQuery, langs: targetLangs, limit: 8 });
+      if (sRes.results?.length > 0) {
+        allCollectedEvidence.passages.push(...sRes.results);
+        const log = { tool: 'semantic_search', summary: `Retrieved ${sRes.results.length} semantic passages`, args: { query: userQuery } };
+        toolLogs.push(log);
+        onEvent('tool_call', log);
+      }
+    }
+
+    if (allCollectedEvidence.passages.length === 0) {
       const tRes = aiSearchTipitaka({ query: userQuery, limit: 8 });
       if (tRes.results?.length > 0) {
         allCollectedEvidence.passages.push(...tRes.results);
@@ -3738,7 +3748,13 @@ function buildSynthesisContextBlock(evidence) {
       const title = p.sutta_title || p.chapter_title || p.book_title || p.book_code;
       block += `[Source ${i + 1}] ${title} (${p.book_code}) §${p.para_num || p.para_index}\n`;
       block += `Citation: ${p.citation_ref || `[${p.book_code}:c${p.chapter_index || 0}:p${p.para_index}]`}\n`;
-      block += `Pāḷi Text:\n${p.pali || p.text || p.snippet}\n`;
+      const paliText = p.pali || (!p.source_type?.startsWith('translation') ? p.text : '') || '';
+      if (paliText) {
+        block += `Pāḷi Text:\n${paliText}\n`;
+      } else if (p.snippet) {
+        const cleanSnip = String(p.snippet).replace(/<[^>]+>/g, '');
+        block += `${p.source_type?.startsWith('translation') ? `Translation [${p.lang || 'en'}] Excerpt` : 'Excerpt'}:\n${cleanSnip}\n`;
+      }
       if (p.translations?.en || p.translation_en) {
         block += `English Translation:\n${p.translations?.en || p.translation_en}\n`;
       }

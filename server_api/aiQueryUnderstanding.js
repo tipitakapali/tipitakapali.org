@@ -18,6 +18,8 @@ const QUERY_STOP_WORDS = new Set([
   'tìm', 'giúp', 'tôi', 'bài', 'kinh', 'có', 'tên', 'giống', 'như', 'hay', 'cho', 'biết',
   'số', 'hiệu', 'và', 'tóm', 'tắt', 'nội', 'dung', 'chính', 'với', 'trích', 'dẫn',
   'về', 'điều', 'gì', 'ý', 'nghĩa', 'dạy', 'những', 'của', 'đức', 'phật',
+  'câu', 'chuyện', 'vị', 'nữ', 'nam', 'đã', 'đưa', 'gã', 'người', 'trong',
+  'có', 'được', 'phép', 'nào', 'là', 'một', 'đến', 'khi', 'cư', 'sĩ',
   'ရှာပေးပါ', 'သုတ်', 'သို့မဟုတ်', 'ကဲ့သို့', 'အမည်ရှိသော', 'ဖော်ပြပေးပါ', 'အကြောင်း', 'ရှင်းပြပါ'
 ]);
 
@@ -312,11 +314,14 @@ function extractHeuristicConceptGroups(userQuery, detectedTerms = [], matchedKb 
   }
 
   if (groups.length === 0) {
-    const engTokens = String(userQuery || '')
-      .toLowerCase()
-      .replace(/[^a-zāīūṅñṭḍṇḷṃ\s-]/gi, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 3 && !QUERY_STOP_WORDS.has(w));
+    const lang = detectLanguage(userQuery);
+    const engTokens = lang === 'en'
+      ? String(userQuery || '')
+          .toLowerCase()
+          .replace(/[^\p{L}\p{M}\s-]/gu, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length >= 3 && !QUERY_STOP_WORDS.has(w))
+      : [];
     const uniqueEng = Array.from(new Set(engTokens)).slice(0, 6);
     const paliTerms = Array.from(new Set(detectedTerms)).slice(0, 6);
     const paliStems = Array.from(new Set(paliTerms.map((t) => `${extractPaliStem(t)}*`).filter((s) => s.length >= 4)));
@@ -1185,8 +1190,12 @@ function heuristicQueryUnderstanding(userQuery, conversationHistory = [], dbTipi
   const groupStems = conceptGroups.flatMap((g) => g.pali_stems || []);
   const groupEnglish = conceptGroups.flatMap((g) => g.english_keywords || []);
 
+  const rawFallback = trimmed
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, ''))
+    .filter((w) => w.length >= 3 && !QUERY_STOP_WORDS.has(w.toLowerCase()));
   const allTerms = Array.from(new Set([...detectedTerms, ...groupPaliTerms]));
-  const fallbackTerms = allTerms.length > 0 ? allTerms : (trimmed.split(/\s+/).slice(0, 3));
+  const fallbackTerms = allTerms.length > 0 ? allTerms : (lang === 'en' || lang === 'pi' ? rawFallback.slice(0, 3) : []);
   const stems = Array.from(new Set([
     ...groupStems,
     ...fallbackTerms.map(extractPaliStem).filter((s) => s.length >= 3).map((s) => `${s}*`),
@@ -1265,7 +1274,7 @@ Your duty is Step 1 of the canonical research loop:
 1. Break the user's research question down into 1 to 4 MAIN CONCEPT GROUPS.
 2. For each concept group, suggest precise Pāḷi technical terms & canonical synonyms (in Roman IAST diacritics), Pāḷi prefix stems (terminal vowel -a/-ā/-e/-o stripped + *), English keywords & synonyms (for English translation FTS5), AND optional "local_keywords" in the user's own language if the user did not ask in English (for native-language translation FTS5).
 3. Identify whether canonical bold definitions (Aṭṭhakathā/Ṭīkā/Mūla term definitions) should be queried, and list up to 3 single-word Pāḷi headwords in "key_terms_for_bold_def".
-4. Map the inquiry to candidate Sutta names, Piṭakas, Nikāyas, and CST book codes (leave pitakas/nikayas empty arrays [] unless the inquiry specifically targets one Piṭaka or Nikāya).
+4. Map the inquiry to candidate Sutta, Vatthu (commentary story), Jātaka, or Vinaya Sikkhāpada names, Piṭakas, Nikāyas, and CST book codes (leave pitakas/nikayas empty arrays [] unless the inquiry specifically targets one Piṭaka or Nikāya). If the user describes a story or simile without naming it (even with typos like "đắt thánh" for "đắc thánh"), use your canonical knowledge to name the exact Pāḷi story/title (e.g. "Kukkuṭamittanesādavatthu", "Dhp 124") in "target_sutta_names" and provide an English+Pāḷi "semantic_query" for our 217-book semantic search index.
 
 ## Canonical Knowledge Guidelines
 - Polyglot Fluency: The user may ask in English, Vietnamese, Burmese, Pāḷi, Chinese, Thai, Sinhala, German, French, Spanish, Japanese, etc. Detect the exact language code in "detected_language" and include it in "translation_languages" alongside "en".
