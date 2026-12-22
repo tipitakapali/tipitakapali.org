@@ -60,11 +60,12 @@ class TipitakaTtsService {
             androidNotificationChannelName: 'Tipiṭaka Read Aloud',
             androidNotificationOngoing: false,
             androidStopForegroundOnPause: false,
+            androidNotificationIcon: 'mipmap/ic_launcher',
           ),
         );
         return;
       } catch (_) {
-        // Fall back to direct handler if AudioService fails in headless/test env.
+        _initFuture = null;
       }
     }
     _handler = handler;
@@ -126,7 +127,7 @@ class TipitakaTtsService {
   }
 }
 
-class TipitakaTtsAudioHandler extends BaseAudioHandler {
+class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
   TipitakaTtsAudioHandler({
     String dbDir = '',
     TipitakaTtsEngine? engine,
@@ -148,6 +149,11 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
   bool _paused = false;
   bool _advancing = false;
   bool _pausedByInterruption = false;
+  bool _audioFocusActive = false;
+  int _consecutiveFailures = 0;
+  String? _errorNotice;
+  String _lastMediaSig = '';
+  String _lastStateSig = '';
 
   String _bookCode = '';
   String _bookTitle = '';
@@ -184,6 +190,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
       'chapterIdx': _chapterIdx,
       'langIds': _langIds,
       'current': cur,
+      if (_errorNotice != null) 'error': _errorNotice,
     };
   }
 
@@ -191,15 +198,29 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
     if (_audioSession != null) return;
     try {
       final session = await AudioSession.instance;
-      await session.configure(const AudioSessionConfiguration.speech());
+      await session.configure(
+        const AudioSessionConfiguration(
+          avAudioSessionCategory: AVAudioSessionCategory.playback,
+          avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions.none,
+          avAudioSessionMode: AVAudioSessionMode.spokenAudio,
+          androidAudioAttributes: AndroidAudioAttributes(
+            contentType: AndroidAudioContentType.speech,
+            usage: AndroidAudioUsage.media,
+          ),
+          androidAudioFocusGainType:
+              AndroidAudioFocusGainType.gainTransientMayDuck,
+          androidWillPauseWhenDucked: false,
+        ),
+      );
       _interruptionSub = session.interruptionEventStream.listen((event) {
+        if (event.type == AudioInterruptionType.duck) return;
         if (event.begin) {
           if (_active && _playing && !_paused) {
             _pausedByInterruption = true;
             unawaited(pause());
           }
         } else if (_pausedByInterruption &&
-            event.type != AudioInterruptionType.unknown) {
+            event.type == AudioInterruptionType.pause) {
           _pausedByInterruption = false;
           if (_active && _paused) {
             unawaited(play());
@@ -212,6 +233,14 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
         }
       });
       _audioSession = session;
+    } catch (_) {}
+  }
+
+  Future<void> _setAudioFocus(bool active) async {
+    if (_audioFocusActive == active) return;
+    _audioFocusActive = active;
+    try {
+      await _audioSession?.setActive(active);
     } catch (_) {}
   }
 
@@ -284,11 +313,13 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
     _paused = false;
     _advancing = false;
     _pausedByInterruption = false;
+    _consecutiveFailures = 0;
+    _errorNotice = null;
+    _lastMediaSig = '';
+    _lastStateSig = '';
 
     await _ensureAudioSession();
-    try {
-      await _audioSession?.setActive(true);
-    } catch (_) {}
+    await _setAudioFocus(true);
     _setWakelock(true);
     _emitState();
     unawaited(_speakCurrent(_speakEpoch));
@@ -307,12 +338,11 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
   Future<void> play() async {
     if (!_active || _items.isEmpty) return;
     _pausedByInterruption = false;
+    _errorNotice = null;
     _playing = true;
     _paused = false;
     _speakEpoch++;
-    try {
-      await _audioSession?.setActive(true);
-    } catch (_) {}
+    await _setAudioFocus(true);
     _setWakelock(true);
     _emitState();
     unawaited(_speakCurrent(_speakEpoch));
@@ -325,27 +355,32 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
     _playing = true;
     _paused = true;
     await _engine.stop();
+    await _setAudioFocus(false);
     _setWakelock(false);
     _emitState();
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop({bool preserveError = false}) async {
     _speakEpoch++;
     _active = false;
     _playing = false;
     _paused = false;
     _advancing = false;
     _pausedByInterruption = false;
+    _consecutiveFailures = 0;
+    if (!preserveError) {
+      _errorNotice = null;
+    }
+    _lastMediaSig = '';
+    _lastStateSig = '';
     _items = const [];
     _index = 0;
     await _engine.stop();
-    try {
-      await _audioSession?.setActive(false);
-    } catch (_) {}
+    _engine.clearVoiceCache();
+    await _setAudioFocus(false);
     _setWakelock(false);
     _emitState();
-    await super.stop();
   }
 
   @override
@@ -466,18 +501,49 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
       final item = _items[_index];
       _emitState();
       final bcp47 = ttsLangIdToBcp47[item.langId] ?? 'en-US';
-      final voiceUri = _voices[item.langId];
-      final completed = await _engine.speak(
+      final pinnedVoice = _voices[item.langId];
+      var result = await _engine.speak(
         text: item.text,
         bcp47: bcp47,
-        voiceUri: voiceUri,
+        voiceUri: pinnedVoice,
         uiRate: _rate,
         pitch: _pitch,
         volume: _volume,
       );
-      if (!completed || !_active || !_playing || _paused || epoch != _speakEpoch) {
+      if (!result.completed || !_active || !_playing || _paused || epoch != _speakEpoch) {
         return;
       }
+
+      final fastFail = !result.timedOut && item.text.length > 20 && result.elapsedMs < 350;
+      if ((result.errored || fastFail) && pinnedVoice != null && pinnedVoice.isNotEmpty) {
+        result = await _engine.speak(
+          text: item.text,
+          bcp47: bcp47,
+          voiceUri: null,
+          uiRate: _rate,
+          pitch: _pitch,
+          volume: _volume,
+        );
+        if (!result.completed || !_active || !_playing || _paused || epoch != _speakEpoch) {
+          return;
+        }
+      }
+
+      final stillBad =
+          result.errored || (!result.timedOut && item.text.length > 20 && result.elapsedMs < 350);
+      if (stillBad) {
+        _consecutiveFailures++;
+        if (_consecutiveFailures >= 3) {
+          final label = ttsLangIdToLabel[item.langId] ?? item.langId;
+          _errorNotice =
+              'No usable $label TTS voice found on this device. Install a voice in system Text-to-Speech settings.';
+          await stop(preserveError: true);
+          return;
+        }
+      } else {
+        _consecutiveFailures = 0;
+      }
+
       if (_index + 1 < _items.length) {
         _index++;
       } else {
@@ -551,11 +617,17 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
     }
 
     if (!_active) {
-      playbackState.add(playbackState.value.copyWith(
-        controls: const [],
-        playing: false,
-        processingState: AudioProcessingState.idle,
-      ));
+      if (_lastStateSig != 'stopped') {
+        _lastStateSig = 'stopped';
+        _lastMediaSig = '';
+        queue.add(const []);
+        mediaItem.add(null);
+        playbackState.add(PlaybackState(
+          controls: const [],
+          playing: false,
+          processingState: AudioProcessingState.completed,
+        ));
+      }
       return;
     }
 
@@ -565,38 +637,53 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
     if (item != null) {
       final label = ttsLangIdToLabel[item.langId] ?? item.langId;
       final sentPart = item.line != null ? ' · S${item.line}' : '';
-      mediaItem.add(MediaItem(
-        id: '${_bookCode}_ch${_chapterIdx}_p${item.pindex}_l${item.line ?? 0}',
-        album: _bookTitle.isNotEmpty ? _bookTitle : _bookCode,
-        title: 'Para ${item.para}$sentPart · $label',
-        artist: _chapterCount > 0
-            ? 'Chapter ${_chapterIdx + 1} / $_chapterCount'
-            : 'Chapter ${_chapterIdx + 1}',
-      ));
+      final mediaId =
+          '${_bookCode}_ch${_chapterIdx}_p${item.pindex}_l${item.line ?? 0}';
+      final title = 'Para ${item.para}$sentPart · $label';
+      final artist = _chapterCount > 0
+          ? 'Chapter ${_chapterIdx + 1} / $_chapterCount'
+          : 'Chapter ${_chapterIdx + 1}';
+      final mediaSig = '$mediaId|$title|$artist';
+      if (mediaSig != _lastMediaSig) {
+        _lastMediaSig = mediaSig;
+        final mi = MediaItem(
+          id: mediaId,
+          album: _bookTitle.isNotEmpty ? _bookTitle : _bookCode,
+          title: title,
+          artist: artist,
+        );
+        queue.add([mi]);
+        mediaItem.add(mi);
+      }
     }
 
-    playbackState.add(PlaybackState(
-      controls: [
-        MediaControl.skipToPrevious,
-        _paused ? MediaControl.play : MediaControl.pause,
-        MediaControl.stop,
-        MediaControl.skipToNext,
-      ],
-      systemActions: const {
-        MediaAction.play,
-        MediaAction.pause,
-        MediaAction.stop,
-        MediaAction.skipToNext,
-        MediaAction.skipToPrevious,
-      },
-      androidCompactActionIndices: const [0, 1, 3],
-      processingState: _advancing
-          ? AudioProcessingState.loading
-          : AudioProcessingState.ready,
-      playing: _playing && !_paused,
-      speed: _rate,
-      queueIndex: _index,
-    ));
+    final isPlayingNow = _playing && !_paused;
+    final stateSig = '$isPlayingNow|$_paused|$_advancing|$_rate|$_index';
+    if (stateSig != _lastStateSig) {
+      _lastStateSig = stateSig;
+      playbackState.add(PlaybackState(
+        controls: [
+          MediaControl.skipToPrevious,
+          _paused ? MediaControl.play : MediaControl.pause,
+          MediaControl.stop,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.stop,
+          MediaAction.skipToNext,
+          MediaAction.skipToPrevious,
+        },
+        androidCompactActionIndices: const [0, 1, 3],
+        processingState: _advancing
+            ? AudioProcessingState.loading
+            : AudioProcessingState.ready,
+        playing: isPlayingNow,
+        speed: _rate,
+        queueIndex: _index,
+      ));
+    }
   }
 
   Future<void> disposeService() async {

@@ -57,6 +57,7 @@ export function TtsProvider({ children }) {
   const [showPlayer, setShowPlayer] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [noTransNotice, setNoTransNotice] = useState(false);
+  const [ttsError, setTtsError] = useState('');
   const [voices, setVoices] = useState([]);
   const [ttsVoices, setTtsVoices] = useState({});
   const [rate, setRateState] = useState(1);
@@ -318,6 +319,7 @@ export function TtsProvider({ children }) {
       syncState({ active: false, playing: false, paused: false });
       setCurrent(null);
       setIsAdvancing(false);
+      setTtsError('');
       if (!keepPlayer) {
         setShowPlayer(false);
         setShowSettings(false);
@@ -478,6 +480,7 @@ export function TtsProvider({ children }) {
         setShowPlayer(true);
         setShowSettings(false);
         setNoTransNotice(false);
+        setTtsError('');
         setCurrent(null);
         callNativeTts('ttsStart', {
           bookCode,
@@ -646,7 +649,17 @@ export function TtsProvider({ children }) {
         }
         clearHighlight();
         setCurrent(null);
+        if (ev.error) {
+          setTtsError(String(ev.error));
+          setShowPlayer(true);
+        }
         return;
+      }
+
+      if (ev.error) {
+        setTtsError(String(ev.error));
+      } else {
+        setTtsError('');
       }
 
       if (ev.bookCode) {
@@ -909,6 +922,8 @@ export function TtsProvider({ children }) {
     setShowSettings,
     noTransNotice,
     setNoTransNotice,
+    ttsError,
+    setTtsError,
     voices,
     ttsVoices,
     rate,

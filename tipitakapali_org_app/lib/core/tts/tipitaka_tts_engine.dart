@@ -4,13 +4,28 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import 'tipitaka_tts_voice.dart';
+
+class SpeakResult {
+  final bool completed;
+  final bool errored;
+  final bool timedOut;
+  final int elapsedMs;
+
+  const SpeakResult({
+    required this.completed,
+    this.errored = false,
+    this.timedOut = false,
+    this.elapsedMs = 0,
+  });
+}
+
 abstract class TipitakaTtsEngine {
   Future<void> init();
   Future<List<Map<String, dynamic>>> getVoices();
+  void clearVoiceCache();
 
-  /// Speaks [text] and completes with `true` when finished naturally, or `false`
-  /// if stopped/cancelled early.
-  Future<bool> speak({
+  Future<SpeakResult> speak({
     required String text,
     required String bcp47,
     String? voiceUri,
@@ -33,9 +48,18 @@ TipitakaTtsEngine createPlatformTtsEngine() {
 class FlutterTtsEngine implements TipitakaTtsEngine {
   final FlutterTts _tts = FlutterTts();
   bool _initialized = false;
-  Completer<bool>? _activeSpeakCompleter;
-  final Map<String, Map<String, String>> _voiceByUri = {};
-  List<Map<String, dynamic>> _cachedVoices = const [];
+  int _utteranceSeq = 0;
+  Completer<SpeakResult>? _activeCompleter;
+  int? _activeSeq;
+  DateTime? _activeStartedAt;
+
+  List<TtsVoiceInfo> _parsedVoices = const [];
+  final Map<String, TtsVoiceInfo> _voiceByUri = {};
+
+  double? _appliedRate;
+  double? _appliedPitch;
+  double? _appliedVolume;
+  String? _appliedVoiceKey;
 
   @override
   Future<void> init() async {
@@ -62,60 +86,72 @@ class FlutterTtsEngine implements TipitakaTtsEngine {
     }
 
     _tts.setCompletionHandler(() {
-      final c = _activeSpeakCompleter;
-      if (c != null && !c.isCompleted) {
-        c.complete(true);
-      }
+      _completeActive(completed: true);
     });
     _tts.setCancelHandler(() {
-      final c = _activeSpeakCompleter;
-      if (c != null && !c.isCompleted) {
-        c.complete(false);
-      }
+      _completeActive(completed: false);
     });
     _tts.setErrorHandler((_) {
-      final c = _activeSpeakCompleter;
-      if (c != null && !c.isCompleted) {
-        c.complete(true);
-      }
+      _completeActive(completed: true, errored: true);
     });
   }
 
+  void _completeActive({
+    required bool completed,
+    bool errored = false,
+    bool timedOut = false,
+    int? expectedSeq,
+  }) {
+    if (expectedSeq != null && expectedSeq != _activeSeq) return;
+    final c = _activeCompleter;
+    if (c == null || c.isCompleted) return;
+    final elapsed = _activeStartedAt != null
+        ? DateTime.now().difference(_activeStartedAt!).inMilliseconds
+        : 0;
+    _activeCompleter = null;
+    _activeSeq = null;
+    _activeStartedAt = null;
+    c.complete(SpeakResult(
+      completed: completed,
+      errored: errored,
+      timedOut: timedOut,
+      elapsedMs: elapsed,
+    ));
+  }
+
   @override
-  Future<List<Map<String, dynamic>>> getVoices() async {
+  void clearVoiceCache() {
+    _parsedVoices = const [];
+    _voiceByUri.clear();
+    _appliedVoiceKey = null;
+  }
+
+  Future<List<TtsVoiceInfo>> _loadParsedVoices() async {
     await init();
-    if (_cachedVoices.isNotEmpty) return _cachedVoices;
+    if (_parsedVoices.isNotEmpty) return _parsedVoices;
     try {
       final raw = await _tts.getVoices;
       if (raw is List) {
-        final out = <Map<String, dynamic>>[];
-        for (final entry in raw) {
-          if (entry is! Map) continue;
-          final name = (entry['name'] ?? '').toString().trim();
-          final locale = (entry['locale'] ?? '').toString().trim();
-          if (name.isEmpty) continue;
-          final uri = '$name::$locale';
-          final quality = (entry['quality'] ?? '').toString().toLowerCase();
-          final networkRequired = entry['network_required'] == true ||
-              entry['networkRequired'] == true;
-          _voiceByUri[uri] = {'name': name, 'locale': locale};
-          out.add({
-            'voiceURI': uri,
-            'name': name,
-            'lang': locale,
-            'localService': !networkRequired,
-            'quality': quality,
-          });
+        final parsed = parseSystemVoices(raw);
+        _parsedVoices = parsed;
+        _voiceByUri.clear();
+        for (final v in parsed) {
+          _voiceByUri[v.uri] = v;
         }
-        _cachedVoices = out;
-        return out;
+        return parsed;
       }
     } catch (_) {}
     return const [];
   }
 
   @override
-  Future<bool> speak({
+  Future<List<Map<String, dynamic>>> getVoices() async {
+    final parsed = await _loadParsedVoices();
+    return parsed.map((v) => v.toBridgeMap()).toList();
+  }
+
+  @override
+  Future<SpeakResult> speak({
     required String text,
     required String bcp47,
     String? voiceUri,
@@ -124,47 +160,79 @@ class FlutterTtsEngine implements TipitakaTtsEngine {
     required double volume,
   }) async {
     await init();
-    final prev = _activeSpeakCompleter;
-    if (prev != null && !prev.isCompleted) {
-      prev.complete(false);
+
+    if (_activeCompleter != null && !_activeCompleter!.isCompleted) {
+      _completeActive(completed: false);
     }
 
-    final completer = Completer<bool>();
-    _activeSpeakCompleter = completer;
+    final seq = ++_utteranceSeq;
+    final completer = Completer<SpeakResult>();
+    _activeCompleter = completer;
+    _activeSeq = seq;
+    _activeStartedAt = DateTime.now();
 
     final rate = (uiRate * 0.5).clamp(0.25, 1.0);
     final safePitch = pitch.clamp(0.5, 2.0);
     final safeVol = volume.clamp(0.0, 1.0);
 
-    try {
-      await _tts.setSpeechRate(rate);
-      await _tts.setPitch(safePitch);
-      await _tts.setVolume(safeVol);
-
-      var voiceApplied = false;
-      if (voiceUri != null && voiceUri.isNotEmpty) {
-        if (_voiceByUri.isEmpty) {
-          await getVoices();
-        }
-        final vMap = _voiceByUri[voiceUri];
-        if (vMap != null) {
-          await _tts.setVoice(vMap);
-          voiceApplied = true;
-        }
+    final timeoutMs =
+        ((text.length * 190 / uiRate.clamp(0.5, 2.0)).round() + 6000)
+            .clamp(6000, 240000);
+    final timer = Timer(Duration(milliseconds: timeoutMs), () {
+      if (seq == _activeSeq && !completer.isCompleted) {
+        unawaited(_tts.stop().catchError((_) {}));
+        _completeActive(completed: true, timedOut: true, expectedSeq: seq);
       }
-      if (!voiceApplied) {
-        await _tts.setLanguage(bcp47);
+    });
+
+    try {
+      if (_appliedRate != rate) {
+        await _tts.setSpeechRate(rate);
+        _appliedRate = rate;
+      }
+      if (_appliedPitch != safePitch) {
+        await _tts.setPitch(safePitch);
+        _appliedPitch = safePitch;
+      }
+      if (_appliedVolume != safeVol) {
+        await _tts.setVolume(safeVol);
+        _appliedVolume = safeVol;
+      }
+
+      TtsVoiceInfo? chosen;
+      if (voiceUri != null && voiceUri.isNotEmpty) {
+        if (_voiceByUri.isEmpty) await _loadParsedVoices();
+        chosen = _voiceByUri[voiceUri];
+      } else {
+        final voices = await _loadParsedVoices();
+        final sysLoc = !kIsWeb ? Platform.localeName : null;
+        chosen = pickBestVoiceForLocale(voices, bcp47, systemLocale: sysLoc);
+      }
+
+      final desiredVoiceKey = chosen != null ? chosen.uri : 'lang::$bcp47';
+      if (_appliedVoiceKey != desiredVoiceKey) {
+        if (chosen != null) {
+          await _tts.setVoice({'name': chosen.rawName, 'locale': chosen.locale});
+        } else {
+          await _tts.setLanguage(bcp47);
+        }
+        _appliedVoiceKey = desiredVoiceKey;
       }
 
       final res = await _tts.speak(text);
-      if (!completer.isCompleted) {
-        // awaitSpeakCompletion(true) resolves when speech finishes on most platforms.
-        completer.complete(res != 0);
+      if (seq == _activeSeq && !completer.isCompleted) {
+        _completeActive(
+          completed: res != 0,
+          errored: res == 0,
+          expectedSeq: seq,
+        );
       }
     } catch (_) {
-      if (!completer.isCompleted) {
-        completer.complete(false);
+      if (seq == _activeSeq && !completer.isCompleted) {
+        _completeActive(completed: true, errored: true, expectedSeq: seq);
       }
+    } finally {
+      timer.cancel();
     }
 
     return completer.future;
@@ -172,14 +240,16 @@ class FlutterTtsEngine implements TipitakaTtsEngine {
 
   @override
   Future<void> stop() async {
-    final c = _activeSpeakCompleter;
-    if (c != null && !c.isCompleted) {
-      c.complete(false);
-    }
-    _activeSpeakCompleter = null;
+    final hadActive =
+        _activeCompleter != null && !_activeCompleter!.isCompleted;
+    _utteranceSeq++;
+    _completeActive(completed: false);
     try {
       await _tts.stop();
     } catch (_) {}
+    if (hadActive) {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
   }
 
   @override
@@ -211,7 +281,10 @@ class LinuxProcessTtsEngine implements TipitakaTtsEngine {
   Future<List<Map<String, dynamic>>> getVoices() async => const [];
 
   @override
-  Future<bool> speak({
+  void clearVoiceCache() {}
+
+  @override
+  Future<SpeakResult> speak({
     required String text,
     required String bcp47,
     String? voiceUri,
@@ -221,9 +294,12 @@ class LinuxProcessTtsEngine implements TipitakaTtsEngine {
   }) async {
     await init();
     final bin = _binary;
-    if (bin == null) return false;
+    if (bin == null) {
+      return const SpeakResult(completed: true, errored: true, elapsedMs: 0);
+    }
 
     _stopped = false;
+    final startedAt = DateTime.now();
     final lang = bcp47.split('-').first;
     final List<String> args;
     if (bin == 'spd-say') {
@@ -237,14 +313,34 @@ class LinuxProcessTtsEngine implements TipitakaTtsEngine {
     try {
       final proc = await Process.start(bin, args);
       _activeProcess = proc;
-      final code = await proc.exitCode;
+      final timeoutMs =
+          ((text.length * 190 / uiRate.clamp(0.5, 2.0)).round() + 6000)
+              .clamp(6000, 240000);
+      var timedOut = false;
+      final code = await proc.exitCode.timeout(
+        Duration(milliseconds: timeoutMs),
+        onTimeout: () {
+          timedOut = true;
+          try {
+            proc.kill();
+          } catch (_) {}
+          return -1;
+        },
+      );
       if (_activeProcess == proc) {
         _activeProcess = null;
       }
-      return !_stopped && code == 0;
+      final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+      return SpeakResult(
+        completed: !_stopped,
+        errored: !_stopped && !timedOut && code != 0,
+        timedOut: timedOut,
+        elapsedMs: elapsed,
+      );
     } catch (_) {
       _activeProcess = null;
-      return false;
+      final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+      return SpeakResult(completed: true, errored: true, elapsedMs: elapsed);
     }
   }
 

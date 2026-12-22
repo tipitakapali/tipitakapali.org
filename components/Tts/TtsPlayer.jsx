@@ -253,6 +253,8 @@ export default function TtsPlayer() {
     setShowSettings,
     noTransNotice,
     setNoTransNotice,
+    ttsError,
+    setTtsError,
     openLanguageMenu,
     togglePlayPause,
     stop,
@@ -307,6 +309,18 @@ export default function TtsPlayer() {
       <LangPrompt />
       <div className="fixed bottom-[62px] sm:bottom-[64px] left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1rem)] max-w-[440px] px-1">
         <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl shadow-2xl select-none overflow-hidden">
+          {ttsError && (
+            <div className="px-3 py-2 bg-amber-500/10 border-b border-amber-500/25 text-[11px] text-amber-700 dark:text-amber-300 flex items-center justify-between gap-2">
+              <span className="leading-snug">{ttsError}</span>
+              <button
+                onClick={() => setTtsError('')}
+                className="p-0.5 rounded hover:bg-amber-500/20 shrink-0 cursor-pointer"
+                aria-label="Dismiss TTS notice"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-1 px-2 py-1.5">
             <button
               onClick={prevPara}
