@@ -153,11 +153,12 @@ DEFAULT_TPM_LIMIT = int(os.environ.get("AI_TPM_LIMIT", "250000"))
 DEFAULT_NVIDIA_RPM_LIMIT = 35
 DEFAULT_NVIDIA_TPM_LIMIT = 2_000_000
 DEFAULT_MODEL_QUOTAS: Dict[str, Dict[str, int]] = {
-    "gemini-flash-lite-latest": {"rpm": 14, "tpm": 240_000, "rpd": 490},
-    "gemini-3.1-flash-lite": {"rpm": 14, "tpm": 240_000, "rpd": 490},
-    "gemini-4-hydrogen": {"rpm": 4, "tpm": 240_000, "rpd": 15},
-    "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 15},
-    "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 15},
+    "gemini-flash-lite-latest": {"rpm": 13, "tpm": 240_000, "rpd": 497},
+    "gemini-3.1-flash-lite": {"rpm": 13, "tpm": 240_000, "rpd": 497},
+    "gemini-4-hydrogen": {"rpm": 4, "tpm": 240_000, "rpd": 17},
+    "gemini-helium": {"rpm": 4, "tpm": 240_000, "rpd": 17},
+    "gemini-3.8-flash": {"rpm": 4, "tpm": 240_000, "rpd": 17},
+    "gemini-3.6-flash": {"rpm": 4, "tpm": 240_000, "rpd": 17},
     "gemini-4-live": {"rpm": 60, "tpm": 60_000, "rpd": 0},
     "moonshotai/kimi-k3.1-pro": {"rpm": 35, "tpm": 2_000_000, "rpd": 0},
 }
@@ -187,7 +188,7 @@ DEFAULT_GEMINI_FALLBACK_CHAIN = [
     m.strip()
     for m in os.environ.get(
         "GEMINI_MODELS",
-        "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash",
+        "gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-4-hydrogen,gemini-helium,gemini-3.8-flash,gemini-3.6-flash",
     ).split(",")
     if m.strip()
 ]
