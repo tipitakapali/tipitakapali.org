@@ -197,51 +197,89 @@ export function getEnabledTtsLangIds(settings) {
   return ids;
 }
 
-export function detectViewportStartTarget() {
-  if (typeof document === 'undefined') return { para: null, pindex: null, line: null };
+export function detectViewportStartTarget(selectedLangIds = null) {
+  if (typeof document === 'undefined') return { para: null, pindex: null, line: null, chapterIdx: null };
   const container =
     document.querySelector('main.content-area[data-active-pane="true"]') ||
     document.querySelector('main.content-area') ||
     document.querySelector('.content-area') ||
     document.querySelector('main');
-  if (!container) return { para: null, pindex: null, line: null };
+  if (!container) return { para: null, pindex: null, line: null, chapterIdx: null };
   const containerRect = container.getBoundingClientRect();
-  const targetY = containerRect.top + 100;
-  const paras = container.querySelectorAll('.reader-para-row[data-para]');
+  const winH = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 800;
+  let headerBottom = 0;
+  const hdr = document.querySelector?.('header');
+  if (hdr && typeof hdr.getBoundingClientRect === 'function') {
+    const hr = hdr.getBoundingClientRect();
+    if (hr.height > 0 && hr.top >= -4 && hr.bottom > 0 && hr.bottom < winH * 0.4) {
+      headerBottom = hr.bottom;
+    }
+  }
+  const visTop = Math.max(containerRect.top, headerBottom, 0);
+  const visBottom = Math.min(containerRect.bottom, winH);
+  const isBoxVisible = (r) =>
+    (r.top >= visTop - 8 && r.top < visBottom) ||
+    (r.top < visTop - 8 && r.bottom > visTop + 24);
+
+  const selectedCodes = Array.isArray(selectedLangIds) && selectedLangIds.length > 0
+    ? new Set(selectedLangIds.map((id) => TTS_LANG_ID_TO_CODE[id]).filter(Boolean))
+    : null;
+  const hasSpeakableBlock = (el) => {
+    const blocks = el.querySelectorAll?.('.reader-trans-block[data-trans-lang]') || [];
+    for (const b of blocks) {
+      const code = (b.getAttribute('data-trans-lang') || '').trim().toLowerCase();
+      if (!code || code === 'pali') continue;
+      if (!selectedCodes || selectedCodes.has(code)) return true;
+    }
+    return false;
+  };
+
+  const paras = Array.from(
+    container.querySelectorAll('.reader-para-row[data-pindex], .reader-para-row[data-para]')
+  );
   let currentRow = null;
   for (const p of paras) {
+    if (!hasSpeakableBlock(p)) continue;
     const r = p.getBoundingClientRect();
-    if (r.top <= targetY && r.bottom > containerRect.top) {
+    if (isBoxVisible(r)) {
       currentRow = p;
+      break;
     }
   }
   if (!currentRow) {
     for (const p of paras) {
+      if (!hasSpeakableBlock(p)) continue;
       const r = p.getBoundingClientRect();
-      if (r.bottom >= containerRect.top) {
+      if (r.bottom >= visTop) {
         currentRow = p;
         break;
       }
     }
   }
-  if (!currentRow) return { para: null, pindex: null, line: null };
+  if (!currentRow) return { para: null, pindex: null, line: null, chapterIdx: null };
   const para = currentRow.getAttribute('data-para');
   const pindex = currentRow.getAttribute('data-pindex');
+  const chapAttr = currentRow.closest?.('.chapter-content-block[data-chapter]')?.getAttribute('data-chapter');
+  const parsedChap = chapAttr !== null && chapAttr !== undefined && chapAttr !== '' ? Number(chapAttr) : null;
+  const chapterIdx = parsedChap !== null && Number.isFinite(parsedChap) ? parsedChap : null;
+
   let line = null;
-  const sentPairs = currentRow.querySelectorAll?.('.sent-pair[data-line]') || [];
+  const sentPairs = Array.from(currentRow.querySelectorAll?.('.sent-pair[data-line]') || []);
   if (sentPairs.length > 0) {
     for (const sp of sentPairs) {
+      if (!hasSpeakableBlock(sp)) continue;
       const sr = sp.getBoundingClientRect();
-      if (sr.bottom > containerRect.top + 40) {
+      if (isBoxVisible(sr)) {
         line = sp.getAttribute('data-line');
         break;
       }
     }
     if (!line) {
-      line = sentPairs[0].getAttribute('data-line');
+      const firstSpeakable = sentPairs.find((sp) => hasSpeakableBlock(sp)) || sentPairs[0];
+      line = firstSpeakable?.getAttribute('data-line') || null;
     }
   }
-  return { para, pindex, line };
+  return { para, pindex, line, chapterIdx };
 }
 
 // Viewport-top paragraph (same threshold as the MAT button in Footer.jsx).
@@ -309,9 +347,9 @@ export function extractSpokenTextFromBlock(block) {
   return cleanSpokenText(content.textContent || '');
 }
 
-// Build speak items from the live DOM in document order, starting at startPara (and optional startLine).
+// Build speak items from the live DOM in document order, starting at startTarget (or startPara + startLine).
 // In sentence mode, interleaves languages sentence-by-sentence (S1 Lang A -> S1 Lang B -> S2 Lang A -> S2 Lang B).
-export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLine = null) {
+export function buildTtsQueueFromDom(selectedLangIds, startTarget = null, startLineArg = null) {
   if (typeof document === 'undefined' || !Array.isArray(selectedLangIds) || selectedLangIds.length === 0) {
     return [];
   }
@@ -321,21 +359,57 @@ export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLin
     document.querySelector('.content-area') ||
     document.querySelector('main');
   if (!container) return [];
-  const rows = Array.from(container.querySelectorAll('.reader-para-row[data-para]'));
+  const rows = Array.from(
+    container.querySelectorAll('.reader-para-row[data-pindex], .reader-para-row[data-para]')
+  );
   if (rows.length === 0) return [];
 
-  let startIdx = 0;
-  if (startPara) {
-    const clean = String(startPara).replace(/^(?:para-?|p)/i, '').trim();
-    const found = rows.findIndex((r) => (r.getAttribute('data-para') || '').trim() === clean);
-    if (found >= 0) startIdx = found;
+  const isObj = typeof startTarget === 'object' && startTarget !== null;
+  const startPara = isObj ? startTarget.para : startTarget;
+  const startPindex = isObj ? startTarget.pindex : null;
+  const startLine = isObj ? startTarget.line : startLineArg;
+  const startChapterIdx = isObj && startTarget.chapterIdx !== null && startTarget.chapterIdx !== undefined
+    ? Number(startTarget.chapterIdx)
+    : null;
+
+  const getRowChap = (r) => {
+    const attr = r.closest?.('.chapter-content-block[data-chapter]')?.getAttribute('data-chapter');
+    if (attr === null || attr === undefined || attr === '') return null;
+    const n = Number(attr);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  let startIdx = -1;
+  if (startPindex !== null && startPindex !== undefined && String(startPindex).trim() !== '') {
+    const cleanPidx = String(startPindex).trim();
+    if (startChapterIdx !== null && Number.isFinite(startChapterIdx)) {
+      startIdx = rows.findIndex(
+        (r) => getRowChap(r) === startChapterIdx && (r.getAttribute('data-pindex') || '').trim() === cleanPidx
+      );
+    }
+    if (startIdx < 0) {
+      startIdx = rows.findIndex((r) => (r.getAttribute('data-pindex') || '').trim() === cleanPidx);
+    }
   }
+  if (startIdx < 0 && startPara) {
+    const clean = String(startPara).replace(/^(?:para-?|p)/i, '').trim();
+    if (startChapterIdx !== null && Number.isFinite(startChapterIdx)) {
+      startIdx = rows.findIndex(
+        (r) => getRowChap(r) === startChapterIdx && (r.getAttribute('data-para') || '').trim() === clean
+      );
+    }
+    if (startIdx < 0) {
+      startIdx = rows.findIndex((r) => (r.getAttribute('data-para') || '').trim() === clean);
+    }
+  }
+  if (startIdx < 0) startIdx = 0;
 
   const items = [];
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i];
-    const para = (row.getAttribute('data-para') || '').trim();
-    const pindex = row.getAttribute('data-pindex') || '';
+    const pindex = (row.getAttribute('data-pindex') || '').trim();
+    const para = (row.getAttribute('data-para') || '').trim() || pindex;
+    const chapterIdx = getRowChap(row);
     if (!para) continue;
 
     const sentPairs = Array.from(row.querySelectorAll?.('.sent-pair[data-line]') || []);
@@ -343,7 +417,13 @@ export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLin
       let pairStartIdx = 0;
       if (i === startIdx && startLine !== null && startLine !== undefined && String(startLine).trim() !== '') {
         const cleanLine = String(startLine).trim();
-        const foundPair = sentPairs.findIndex((sp) => (sp.getAttribute('data-line') || '').trim() === cleanLine);
+        let foundPair = sentPairs.findIndex((sp) => (sp.getAttribute('data-line') || '').trim() === cleanLine);
+        if (foundPair < 0) {
+          const targetNum = Number(cleanLine);
+          if (Number.isFinite(targetNum)) {
+            foundPair = sentPairs.findIndex((sp) => Number(sp.getAttribute('data-line')) >= targetNum);
+          }
+        }
         if (foundPair >= 0) pairStartIdx = foundPair;
       }
 
@@ -368,6 +448,7 @@ export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLin
           const chunks = chunkTextForTts(raw);
           chunks.forEach((text, ci) => {
             items.push({
+              chapterIdx,
               para,
               pindex,
               line,
@@ -407,6 +488,7 @@ export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLin
         const chunks = chunkTextForTts(raw);
         chunks.forEach((text, ci) => {
           items.push({
+            chapterIdx,
             para,
             pindex,
             line,
@@ -425,6 +507,36 @@ export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLin
   return items;
 }
 
+function getTtsStepKey(item) {
+  if (!item) return '';
+  const chap = item.chapterIdx !== null && item.chapterIdx !== undefined ? String(item.chapterIdx) : '';
+  const p = item.pindex !== '' && item.pindex !== null && item.pindex !== undefined ? String(item.pindex) : String(item.para || '');
+  const l = item.line !== null && item.line !== undefined && String(item.line) !== '' ? String(item.line) : '';
+  return l ? `${chap}:${p}:${l}` : `${chap}:${p}`;
+}
+
+export function findNextTtsStepIndex(items, currentIndex) {
+  if (!Array.isArray(items) || items.length === 0 || currentIndex < 0 || currentIndex >= items.length) {
+    return -1;
+  }
+  const curKey = getTtsStepKey(items[currentIndex]);
+  for (let i = currentIndex + 1; i < items.length; i++) {
+    if (getTtsStepKey(items[i]) !== curKey) return i;
+  }
+  return -1;
+}
+
+export function findPrevTtsStepIndex(items, currentIndex) {
+  if (!Array.isArray(items) || items.length === 0 || currentIndex <= 0) return 0;
+  const clamped = Math.min(currentIndex, items.length - 1);
+  const curKey = getTtsStepKey(items[clamped]);
+  let idx = clamped - 1;
+  while (idx > 0 && getTtsStepKey(items[idx]) === curKey) idx--;
+  const targetKey = getTtsStepKey(items[idx]);
+  while (idx > 0 && getTtsStepKey(items[idx - 1]) === targetKey) idx--;
+  return Math.max(0, idx);
+}
+
 export function findTtsHighlightBlock(item, root = null) {
   if (!item) return null;
   const doc = root || (typeof document !== 'undefined' ? document : null);
@@ -440,12 +552,18 @@ export function findTtsHighlightBlock(item, root = null) {
       ? CSS.escape
       : (v) => String(v).replace(/["\\]/g, '\\$&');
 
+  let scope = container;
+  if (item.chapterIdx !== null && item.chapterIdx !== undefined) {
+    const chapEl = container.querySelector?.(`.chapter-content-block[data-chapter="${cssEscape(String(item.chapterIdx))}"]`);
+    if (chapEl) scope = chapEl;
+  }
+
   let row = null;
   if (item.pindex !== '' && item.pindex !== null && item.pindex !== undefined) {
-    row = container.querySelector?.(`.reader-para-row[data-pindex="${cssEscape(String(item.pindex))}"]`) || null;
+    row = scope.querySelector?.(`.reader-para-row[data-pindex="${cssEscape(String(item.pindex))}"]`) || null;
   }
   if (!row && item.para) {
-    row = container.querySelector?.(`.reader-para-row[data-para="${cssEscape(String(item.para))}"]`) || null;
+    row = scope.querySelector?.(`.reader-para-row[data-para="${cssEscape(String(item.para))}"]`) || null;
   }
   if (!row) return null;
   const langCode = cssEscape(String(item.langCode || ''));

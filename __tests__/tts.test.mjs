@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   buildTtsQueueFromDom,
+  detectViewportStartTarget,
+  findNextTtsStepIndex,
+  findPrevTtsStepIndex,
   findTtsHighlightBlock,
   hasNativeFlutterTts,
   isTtsSupported,
@@ -167,4 +170,75 @@ test('hasNativeFlutterTts enables isTtsSupported without window.speechSynthesis'
   } finally {
     globalThis.window = prevWin;
   }
+});
+
+test('detectViewportStartTarget picks first visible sentence in window-scroll mode', () => {
+  const mkRect = (top, bottom) => ({ top, bottom, height: bottom - top });
+  const offscreenPair = makeMockNode({
+    attrs: { class: 'sent-pair', 'data-line': '1' },
+    children: [makeMockNode({ attrs: { class: 'reader-trans-block', 'data-trans-lang': 'en' }, text: 'Offscreen.' })],
+  });
+  offscreenPair.getBoundingClientRect = () => mkRect(-900, -700);
+  const offscreenRow = makeMockNode({
+    attrs: { class: 'reader-para-row', 'data-pindex': '1', 'data-para': '1' },
+    children: [offscreenPair],
+  });
+  offscreenRow.getBoundingClientRect = () => mkRect(-900, -700);
+
+  const s1 = makeMockNode({
+    attrs: { class: 'sent-pair', 'data-line': '1' },
+    children: [makeMockNode({ attrs: { class: 'reader-trans-block', 'data-trans-lang': 'en' }, text: 'Scrolled past.' })],
+  });
+  s1.getBoundingClientRect = () => mkRect(-120, 20);
+  const s2 = makeMockNode({
+    attrs: { class: 'sent-pair', 'data-line': '2' },
+    children: [makeMockNode({ attrs: { class: 'reader-trans-block', 'data-trans-lang': 'en' }, text: 'First visible.' })],
+  });
+  s2.getBoundingClientRect = () => mkRect(60, 140);
+
+  const visibleRow = makeMockNode({
+    attrs: { class: 'reader-para-row', 'data-pindex': '5' },
+    children: [s1, s2],
+  });
+  visibleRow.getBoundingClientRect = () => mkRect(-120, 300);
+
+  const chapBlock = makeMockNode({
+    attrs: { class: 'chapter-content-block', 'data-chapter': '2' },
+    children: [offscreenRow, visibleRow],
+  });
+  visibleRow.closest = () => chapBlock;
+  offscreenRow.closest = () => chapBlock;
+
+  const main = makeMockNode({ attrs: { class: 'content-area', 'data-active-pane': 'true' }, children: [chapBlock] });
+  main.getBoundingClientRect = () => mkRect(-1500, 1200);
+  const doc = makeMockNode({ children: [main] });
+
+  const prevWin = globalThis.window;
+  globalThis.window = { innerHeight: 800 };
+  try {
+    const target = withMockDom(doc, () => detectViewportStartTarget(['english']));
+    assert.deepEqual(target, { para: null, pindex: '5', line: '2', chapterIdx: 2 });
+
+    const queue = withMockDom(doc, () => buildTtsQueueFromDom(['english'], target));
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].text, 'First visible.');
+    assert.equal(queue[0].chapterIdx, 2);
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+
+test('findNextTtsStepIndex and findPrevTtsStepIndex step by sentence in Sentence Mode', () => {
+  const items = [
+    { chapterIdx: 0, pindex: '4', para: '4', line: '1', langCode: 'en' },
+    { chapterIdx: 0, pindex: '4', para: '4', line: '1', langCode: 'vi' },
+    { chapterIdx: 0, pindex: '4', para: '4', line: '2', langCode: 'en' },
+    { chapterIdx: 0, pindex: '4', para: '4', line: '2', langCode: 'vi' },
+    { chapterIdx: 0, pindex: '5', para: '5', line: '1', langCode: 'en' },
+  ];
+  assert.equal(findNextTtsStepIndex(items, 0), 2);
+  assert.equal(findNextTtsStepIndex(items, 2), 4);
+  assert.equal(findNextTtsStepIndex(items, 4), -1);
+  assert.equal(findPrevTtsStepIndex(items, 4), 2);
+  assert.equal(findPrevTtsStepIndex(items, 3), 0);
 });

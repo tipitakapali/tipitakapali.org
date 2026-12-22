@@ -351,7 +351,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
   @override
   Future<void> skipToNext() async {
     if (!_active || _items.isEmpty) return;
-    final nextIdx = findNextParaIndex(_items, _index);
+    final nextIdx = findNextStepIndex(_items, _index);
     if (nextIdx != null) {
       _speakEpoch++;
       _index = nextIdx;
@@ -370,7 +370,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler {
   @override
   Future<void> skipToPrevious() async {
     if (!_active || _items.isEmpty) return;
-    final prevIdx = findPrevParaIndex(_items, _index);
+    final prevIdx = findPrevStepIndex(_items, _index);
     _speakEpoch++;
     _index = prevIdx;
     if (_paused) {

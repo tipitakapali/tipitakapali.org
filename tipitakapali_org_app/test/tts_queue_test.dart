@@ -111,5 +111,36 @@ void main() {
       expect(findPrevParaIndex(queue, 2), 0);
       expect(findPrevParaIndex(queue, 1), 0);
     });
+
+    test('findNextStepIndex and findPrevStepIndex step by sentence in Sentence Mode', () {
+      final queue = buildChapterTtsQueueFromData(
+        bookCode: 'vin01m.mul',
+        chapterIdx: 0,
+        langIds: const ['english', 'vietnamese'],
+        granularity: 'sentence',
+        byLangCode: {
+          'en': {
+            1: const TtsParagraphTranslation(
+              paraIndex: 1,
+              paraNum: '1',
+              translation: 'P1',
+              sentences: [(lineId: 1, text: 'A.'), (lineId: 2, text: 'B.')],
+            ),
+          },
+          'vi': {
+            1: const TtsParagraphTranslation(
+              paraIndex: 1,
+              paraNum: '1',
+              translation: 'P1v',
+              sentences: [(lineId: 1, text: 'Av.'), (lineId: 2, text: 'Bv.')],
+            ),
+          },
+        },
+      );
+
+      expect(findNextStepIndex(queue, 0), 2);
+      expect(findNextStepIndex(queue, 2), isNull);
+      expect(findPrevStepIndex(queue, 3), 0);
+    });
   });
 }

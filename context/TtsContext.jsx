@@ -12,6 +12,8 @@ import {
   getEnabledTtsLangIds,
   detectViewportStartTarget,
   buildTtsQueueFromDom,
+  findNextTtsStepIndex,
+  findPrevTtsStepIndex,
   findTtsHighlightBlock,
   getTtsVoices,
   pickVoiceForLang,
@@ -335,25 +337,24 @@ export function TtsProvider({ children }) {
         advanceToNextChapter();
       }
     } else {
-      // Previous paragraph: jump to first item of the previous distinct para.
-      const curPara = items[indexRef.current]?.para;
-      let idx = indexRef.current - 1;
-      while (idx > 0 && items[idx]?.para === curPara) idx--;
-      const targetPara = items[idx]?.para;
-      while (idx > 0 && items[idx - 1]?.para === targetPara) idx--;
+      // Previous sentence (in sentence mode) or previous paragraph (in paragraph mode).
+      const idx = findPrevTtsStepIndex(items, indexRef.current);
       if (stateRef.current.paused) {
-        indexRef.current = Math.max(0, idx);
-        const item = items[indexRef.current];
+        indexRef.current = idx;
+        const item = items[idx];
         setCurrent({
           para: item.para,
+          pindex: item.pindex,
+          line: item.line ?? null,
           langId: item.langId,
+          langCode: item.langCode,
           langLabel: TTS_LANG_LABEL[item.langId] || item.langId,
-          index: indexRef.current,
+          index: idx,
           total: items.length,
         });
         highlightItem(item);
       } else {
-        speakAt(Math.max(0, idx));
+        speakAt(idx);
       }
     }
   };
@@ -367,12 +368,10 @@ export function TtsProvider({ children }) {
       }
       if (!stateRef.current.active || itemsRef.current.length === 0) return;
       if (dir > 0) {
-        // Next paragraph: first item of the next distinct para.
+        // Next sentence (in sentence mode) or next paragraph (in paragraph mode).
         const items = itemsRef.current;
-        const curPara = items[indexRef.current]?.para;
-        let idx = indexRef.current + 1;
-        while (idx < items.length && items[idx]?.para === curPara) idx++;
-        if (idx >= items.length) {
+        const idx = findNextTtsStepIndex(items, indexRef.current);
+        if (idx < 0) {
           advanceToNextChapter();
           return;
         }
@@ -381,7 +380,10 @@ export function TtsProvider({ children }) {
           const item = items[idx];
           setCurrent({
             para: item.para,
+            pindex: item.pindex,
+            line: item.line ?? null,
             langId: item.langId,
+            langCode: item.langCode,
             langLabel: TTS_LANG_LABEL[item.langId] || item.langId,
             index: idx,
             total: items.length,
@@ -458,7 +460,8 @@ export function TtsProvider({ children }) {
       if (hasNativeFlutterTts()) {
         const tab = activeTabRef.current;
         const bookCode = tab?.bookCode;
-        const chapterIdx = tab?.currentChapterIdx ?? 0;
+        const chapterIdx =
+          typeof target?.chapterIdx === 'number' ? target.chapterIdx : (tab?.currentChapterIdx ?? 0);
         if (!bookCode) {
           stopInternal(true);
           return;
@@ -508,7 +511,7 @@ export function TtsProvider({ children }) {
       ensureTtsVoices(2500).then(() => {
         if (myToken !== tokenRef.current) return;
         if (!stateRef.current.active) return;
-        const items = buildTtsQueueFromDom(langIds, startPara, startLine);
+        const items = buildTtsQueueFromDom(langIds, target);
         if (items.length === 0) {
           stopInternal(true);
           return;
@@ -532,7 +535,7 @@ export function TtsProvider({ children }) {
       const ids = (langIds || []).filter((id) => TTS_LANG_ID_TO_CODE[id]);
       if (ids.length === 0) return;
       setShowLangPrompt(false);
-      const target = detectViewportStartTarget();
+      const target = detectViewportStartTarget(ids);
       beginQueue(ids, target);
     },
     [beginQueue]

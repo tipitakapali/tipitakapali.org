@@ -227,8 +227,13 @@ List<TtsQueueItem> buildChapterTtsQueueFromData({
 
   var startIdx = 0;
   if (startPindex != null) {
-    final found = sortedParas.indexOf(startPindex);
-    if (found >= 0) startIdx = found;
+    final exact = sortedParas.indexOf(startPindex);
+    if (exact >= 0) {
+      startIdx = exact;
+    } else {
+      final next = sortedParas.indexWhere((p) => p >= startPindex);
+      startIdx = next >= 0 ? next : sortedParas.length - 1;
+    }
   } else if (startPara != null && startPara.trim().isNotEmpty) {
     final cleanPara = startPara.trim();
     for (var i = 0; i < sortedParas.length; i++) {
@@ -276,8 +281,13 @@ List<TtsQueueItem> buildChapterTtsQueueFromData({
         final sortedLines = lineIds.toList()..sort();
         var lineStartIdx = 0;
         if (i == startIdx && startLine != null) {
-          final foundLine = sortedLines.indexOf(startLine);
-          if (foundLine >= 0) lineStartIdx = foundLine;
+          final exactLine = sortedLines.indexOf(startLine);
+          if (exactLine >= 0) {
+            lineStartIdx = exactLine;
+          } else {
+            final nextLine = sortedLines.indexWhere((l) => l >= startLine);
+            if (nextLine >= 0) lineStartIdx = nextLine;
+          }
         }
         var isFirstInPara = true;
         for (var li = lineStartIdx; li < sortedLines.length; li++) {
@@ -464,6 +474,42 @@ List<TtsQueueItem> loadChapterTtsQueueFromDb({
     startPara: startPara,
     startLine: startLine,
   );
+}
+
+int? findNextStepIndex(List<TtsQueueItem> items, int currentIndex) {
+  if (items.isEmpty || currentIndex < 0 || currentIndex >= items.length) return null;
+  final cur = items[currentIndex];
+  for (var i = currentIndex + 1; i < items.length; i++) {
+    final it = items[i];
+    if (cur.line != null) {
+      if (it.pindex != cur.pindex || it.line != cur.line) return i;
+    } else {
+      if (it.pindex != cur.pindex) return i;
+    }
+  }
+  return null;
+}
+
+int findPrevStepIndex(List<TtsQueueItem> items, int currentIndex) {
+  if (items.isEmpty || currentIndex <= 0) return 0;
+  final clamped = currentIndex.clamp(0, items.length - 1);
+  final cur = items[clamped];
+  bool sameUnit(TtsQueueItem a, TtsQueueItem b) {
+    if (a.line != null || b.line != null) {
+      return a.pindex == b.pindex && a.line == b.line;
+    }
+    return a.pindex == b.pindex;
+  }
+
+  var idx = clamped - 1;
+  while (idx > 0 && sameUnit(items[idx], cur)) {
+    idx--;
+  }
+  final target = items[idx];
+  while (idx > 0 && sameUnit(items[idx - 1], target)) {
+    idx--;
+  }
+  return idx;
 }
 
 int? findNextParaIndex(List<TtsQueueItem> items, int currentIndex) {

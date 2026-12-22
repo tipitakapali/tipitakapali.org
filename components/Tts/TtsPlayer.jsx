@@ -311,8 +311,8 @@ export default function TtsPlayer() {
             <button
               onClick={prevPara}
               className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-              title="Previous paragraph"
-              aria-label="Previous paragraph"
+              title={current?.line != null ? 'Previous sentence' : 'Previous paragraph'}
+              aria-label={current?.line != null ? 'Previous sentence' : 'Previous paragraph'}
             >
               <SkipBack size={16} />
             </button>
@@ -341,8 +341,8 @@ export default function TtsPlayer() {
             <button
               onClick={nextPara}
               className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
-              title="Next paragraph"
-              aria-label="Next paragraph"
+              title={current?.line != null ? 'Next sentence' : 'Next paragraph'}
+              aria-label={current?.line != null ? 'Next sentence' : 'Next paragraph'}
             >
               <SkipForward size={16} />
             </button>
