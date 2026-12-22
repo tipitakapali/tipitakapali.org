@@ -4,12 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/network/windows_trust_store.dart';
 import 'core/theme/app_theme.dart';
+import 'core/tts/tipitaka_tts_service.dart';
 import 'features/onboarding/onboarding_gate.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   initializeWindowsCertificateTrust();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  try {
+    await TipitakaTtsService.instance.ensureInitialized();
+  } catch (_) {}
   runApp(const ProviderScope(child: TipitakaPaliApp()));
 }
 

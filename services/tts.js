@@ -124,7 +124,23 @@ export const TTS_LANG_FLAG = {
   telugu: '🇮🇳',
 };
 
+export function hasNativeFlutterTts() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.flutter_inappwebview?.callHandler) &&
+    Boolean(window.__tipitakaNativeTtsAvailable)
+  );
+}
+
+export async function callNativeTts(handlerName, payload = undefined) {
+  if (typeof window === 'undefined') return null;
+  const callHandler = window.flutter_inappwebview?.callHandler;
+  if (typeof callHandler !== 'function') return null;
+  return payload === undefined ? callHandler(handlerName) : callHandler(handlerName, payload);
+}
+
 export function isTtsSupported() {
+  if (hasNativeFlutterTts()) return true;
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 }
 
@@ -181,35 +197,56 @@ export function getEnabledTtsLangIds(settings) {
   return ids;
 }
 
-// Viewport-top paragraph (same threshold as the MAT button in Footer.jsx).
-export function detectViewportTopPara() {
-  if (typeof document === 'undefined') return null;
+export function detectViewportStartTarget() {
+  if (typeof document === 'undefined') return { para: null, pindex: null, line: null };
   const container =
     document.querySelector('main.content-area[data-active-pane="true"]') ||
     document.querySelector('main.content-area') ||
     document.querySelector('.content-area') ||
     document.querySelector('main');
-  if (!container) return null;
+  if (!container) return { para: null, pindex: null, line: null };
   const containerRect = container.getBoundingClientRect();
   const targetY = containerRect.top + 100;
   const paras = container.querySelectorAll('.reader-para-row[data-para]');
-  let currentVisible = null;
+  let currentRow = null;
   for (const p of paras) {
     const r = p.getBoundingClientRect();
     if (r.top <= targetY && r.bottom > containerRect.top) {
-      currentVisible = p.getAttribute('data-para');
+      currentRow = p;
     }
   }
-  if (!currentVisible) {
+  if (!currentRow) {
     for (const p of paras) {
       const r = p.getBoundingClientRect();
       if (r.bottom >= containerRect.top) {
-        currentVisible = p.getAttribute('data-para');
+        currentRow = p;
         break;
       }
     }
   }
-  return currentVisible;
+  if (!currentRow) return { para: null, pindex: null, line: null };
+  const para = currentRow.getAttribute('data-para');
+  const pindex = currentRow.getAttribute('data-pindex');
+  let line = null;
+  const sentPairs = currentRow.querySelectorAll?.('.sent-pair[data-line]') || [];
+  if (sentPairs.length > 0) {
+    for (const sp of sentPairs) {
+      const sr = sp.getBoundingClientRect();
+      if (sr.bottom > containerRect.top + 40) {
+        line = sp.getAttribute('data-line');
+        break;
+      }
+    }
+    if (!line) {
+      line = sentPairs[0].getAttribute('data-line');
+    }
+  }
+  return { para, pindex, line };
+}
+
+// Viewport-top paragraph (same threshold as the MAT button in Footer.jsx).
+export function detectViewportTopPara() {
+  return detectViewportStartTarget().para;
 }
 
 function cleanSpokenText(raw) {
@@ -250,9 +287,31 @@ export function chunkTextForTts(text, maxLen = 200) {
   return chunks.filter(Boolean);
 }
 
-// Build speak items from the live DOM in document order, starting at startPara.
-// One item per (paragraph × selected language), in visible stack order.
-export function buildTtsQueueFromDom(selectedLangIds, startPara = null) {
+export function extractSpokenTextFromBlock(block) {
+  if (!block) return '';
+  const content = block.querySelector?.('.reader-trans-content') || block;
+  if (typeof content.cloneNode === 'function') {
+    const clone = content.cloneNode(true);
+    if (typeof clone.querySelectorAll === 'function') {
+      const stripNodes = clone.querySelectorAll(
+        '.reader-inissaya-pali, .reader-inissaya-bar, .paranum, .sent-paranum, .linked-def-row, .pb, button, svg'
+      );
+      for (const node of stripNodes) {
+        if (typeof node.remove === 'function') {
+          node.remove();
+        } else if (node.parentNode && typeof node.parentNode.removeChild === 'function') {
+          node.parentNode.removeChild(node);
+        }
+      }
+    }
+    return cleanSpokenText(clone.textContent || '');
+  }
+  return cleanSpokenText(content.textContent || '');
+}
+
+// Build speak items from the live DOM in document order, starting at startPara (and optional startLine).
+// In sentence mode, interleaves languages sentence-by-sentence (S1 Lang A -> S1 Lang B -> S2 Lang A -> S2 Lang B).
+export function buildTtsQueueFromDom(selectedLangIds, startPara = null, startLine = null) {
   if (typeof document === 'undefined' || !Array.isArray(selectedLangIds) || selectedLangIds.length === 0) {
     return [];
   }
@@ -278,37 +337,125 @@ export function buildTtsQueueFromDom(selectedLangIds, startPara = null) {
     const para = (row.getAttribute('data-para') || '').trim();
     const pindex = row.getAttribute('data-pindex') || '';
     if (!para) continue;
-    // DOM order of .reader-trans-block matches the visible stack order.
+
+    const sentPairs = Array.from(row.querySelectorAll?.('.sent-pair[data-line]') || []);
+    if (sentPairs.length > 0) {
+      let pairStartIdx = 0;
+      if (i === startIdx && startLine !== null && startLine !== undefined && String(startLine).trim() !== '') {
+        const cleanLine = String(startLine).trim();
+        const foundPair = sentPairs.findIndex((sp) => (sp.getAttribute('data-line') || '').trim() === cleanLine);
+        if (foundPair >= 0) pairStartIdx = foundPair;
+      }
+
+      let isFirstItemInPara = true;
+      for (let pi = pairStartIdx; pi < sentPairs.length; pi++) {
+        const pair = sentPairs[pi];
+        const pairLine = (pair.getAttribute('data-line') || '').trim() || null;
+        const blocks = Array.from(pair.querySelectorAll('.reader-trans-block[data-trans-lang]') || []);
+        const byCode = new Map();
+        for (const b of blocks) {
+          const code = (b.getAttribute('data-trans-lang') || '').trim().toLowerCase();
+          if (code && !byCode.has(code)) byCode.set(code, b);
+        }
+        for (const langId of selectedLangIds) {
+          const code = TTS_LANG_ID_TO_CODE[langId];
+          if (!code) continue;
+          const block = byCode.get(code);
+          if (!block) continue;
+          const raw = extractSpokenTextFromBlock(block);
+          if (!raw) continue;
+          const line = (block.getAttribute('data-line') || '').trim() || pairLine;
+          const chunks = chunkTextForTts(raw);
+          chunks.forEach((text, ci) => {
+            items.push({
+              para,
+              pindex,
+              line,
+              langId,
+              langCode: code,
+              text,
+              chunkIndex: ci,
+              chunkTotal: chunks.length,
+              paraStart: isFirstItemInPara && ci === 0,
+            });
+          });
+          isFirstItemInPara = false;
+        }
+      }
+      continue;
+    }
+
+    // Paragraph / stack / side mode: group all blocks by language code (never drop extra blocks).
     const blocks = Array.from(row.querySelectorAll('.reader-trans-block[data-trans-lang]'));
     const byCode = new Map();
     for (const b of blocks) {
       const code = (b.getAttribute('data-trans-lang') || '').trim().toLowerCase();
-      if (code && !byCode.has(code)) byCode.set(code, b);
+      if (!code) continue;
+      if (!byCode.has(code)) byCode.set(code, []);
+      byCode.get(code).push(b);
     }
+    let isFirstItemInPara = true;
     for (const langId of selectedLangIds) {
       const code = TTS_LANG_ID_TO_CODE[langId];
       if (!code) continue;
-      const block = byCode.get(code);
-      if (!block) continue;
-      const content = block.querySelector('.reader-trans-content');
-      const raw = cleanSpokenText((content || block).textContent || '');
-      if (!raw) continue;
-      const chunks = chunkTextForTts(raw);
-      chunks.forEach((text, ci) => {
-        items.push({
-          para,
-          pindex,
-          langId,
-          langCode: code,
-          text,
-          chunkIndex: ci,
-          chunkTotal: chunks.length,
-          paraStart: ci === 0,
+      const langBlocks = byCode.get(code);
+      if (!langBlocks || langBlocks.length === 0) continue;
+      for (const block of langBlocks) {
+        const raw = extractSpokenTextFromBlock(block);
+        if (!raw) continue;
+        const line = (block.getAttribute('data-line') || '').trim() || null;
+        const chunks = chunkTextForTts(raw);
+        chunks.forEach((text, ci) => {
+          items.push({
+            para,
+            pindex,
+            line,
+            langId,
+            langCode: code,
+            text,
+            chunkIndex: ci,
+            chunkTotal: chunks.length,
+            paraStart: isFirstItemInPara && ci === 0,
+          });
         });
-      });
+        isFirstItemInPara = false;
+      }
     }
   }
   return items;
+}
+
+export function findTtsHighlightBlock(item, root = null) {
+  if (!item) return null;
+  const doc = root || (typeof document !== 'undefined' ? document : null);
+  if (!doc) return null;
+  const container =
+    doc.querySelector?.('main.content-area[data-active-pane="true"]') ||
+    doc.querySelector?.('main.content-area') ||
+    doc.querySelector?.('.content-area') ||
+    doc.querySelector?.('main') ||
+    doc;
+  const cssEscape =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape
+      : (v) => String(v).replace(/["\\]/g, '\\$&');
+
+  let row = null;
+  if (item.pindex !== '' && item.pindex !== null && item.pindex !== undefined) {
+    row = container.querySelector?.(`.reader-para-row[data-pindex="${cssEscape(String(item.pindex))}"]`) || null;
+  }
+  if (!row && item.para) {
+    row = container.querySelector?.(`.reader-para-row[data-para="${cssEscape(String(item.para))}"]`) || null;
+  }
+  if (!row) return null;
+  const langCode = cssEscape(String(item.langCode || ''));
+  if (item.line !== null && item.line !== undefined && String(item.line) !== '') {
+    const exact = row.querySelector?.(
+      `.reader-trans-block[data-trans-lang="${langCode}"][data-line="${cssEscape(String(item.line))}"]`
+    );
+    if (exact) return exact;
+  }
+  return row.querySelector?.(`.reader-trans-block[data-trans-lang="${langCode}"]`) || null;
 }
 
 export function getTtsVoices() {

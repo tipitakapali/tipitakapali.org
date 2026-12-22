@@ -352,7 +352,8 @@ export default function TtsPlayer() {
               ) : current ? (
                 <>
                   <div className="text-[11px] font-bold text-[var(--text-primary)] truncate">
-                    {current.para} · {current.langLabel}
+                    Para {current.para}
+                    {current.line != null ? ` · S${current.line}` : ''} · {current.langLabel}
                   </div>
                   <div className="text-[10px] font-mono text-[var(--text-muted)]">
                     {current.index + 1}/{current.total}

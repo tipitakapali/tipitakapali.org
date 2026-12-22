@@ -10,7 +10,9 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/server/tipitaka_local_server.dart';
+import '../../core/storage/db_storage_service.dart';
 import '../../core/storage/web_local_storage_store.dart';
+import '../../core/tts/tipitaka_tts_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/pali_script_converter.dart';
 import '../downloads/database_manager_screen.dart';
@@ -84,6 +86,7 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
       _recoveryFuture;
   bool _recoveryForced = false;
   DateTime? _lastMainFrameErrorRecoveryAt;
+  StreamSubscription<Map<String, dynamic>>? _ttsStateSub;
 
   @override
   void initState() {
@@ -91,10 +94,37 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _startServer();
+    _initNativeTtsBridge();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _maybeShowUpdatesDialog();
     });
+  }
+
+  Future<void> _initNativeTtsBridge() async {
+    try {
+      final dbDir = (await DbStorageService().getDatabaseDirectory()).path;
+      final tts = TipitakaTtsService.instance;
+      tts.setDbDir(dbDir);
+      await tts.ensureInitialized(dbDir: dbDir);
+      _ttsStateSub = tts.stateStream.listen((event) {
+        _pushNativeTtsEvent(event);
+      });
+    } catch (_) {}
+  }
+
+  void _pushNativeTtsEvent(Map<String, dynamic> event) {
+    final controller = _webViewController;
+    if (controller == null || !mounted) return;
+    final encoded = jsonEncode(event);
+    unawaited(
+      controller
+          .evaluateJavascript(
+            source:
+                'if (typeof window.__tipitakaNativeTtsEvent === "function") { window.__tipitakaNativeTtsEvent($encoded); }',
+          )
+          .catchError((_) => null),
+    );
   }
 
   int _androidWebViewPauseDepth = 0;
@@ -148,6 +178,7 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
 
   @override
   void dispose() {
+    _ttsStateSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -159,7 +190,12 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
       final wasPaused = _wasPaused;
       _wasPaused = false;
       unawaited(
-        _ensureServerAlive(forceRebind: suspendOnPause && wasPaused),
+        _ensureServerAlive(forceRebind: suspendOnPause && wasPaused).then((_) {
+          final st = TipitakaTtsService.instance.currentStatePayload;
+          if (st['active'] == true) {
+            _pushNativeTtsEvent(st);
+          }
+        }),
       );
     } else if (state == AppLifecycleState.paused) {
       _wasPaused = true;
@@ -800,6 +836,10 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
             injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
           ),
         UserScript(
+          source: 'window.__tipitakaNativeTtsAvailable = true;',
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+        UserScript(
           source: _languageMenuBridgeScript,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
         ),
@@ -959,10 +999,87 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
             };
           },
         );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsGetVoices',
+          callback: (_) async {
+            final voices = await TipitakaTtsService.instance.getVoices();
+            return {'voices': voices};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsGetState',
+          callback: (_) async => TipitakaTtsService.instance.currentStatePayload,
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsStart',
+          callback: (args) async {
+            final map = args.isNotEmpty && args.first is Map
+                ? Map<String, dynamic>.from(args.first as Map)
+                : <String, dynamic>{};
+            await TipitakaTtsService.instance.startFromWeb(map);
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsPause',
+          callback: (_) async {
+            await TipitakaTtsService.instance.pause();
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsResume',
+          callback: (_) async {
+            await TipitakaTtsService.instance.play();
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsTogglePlayPause',
+          callback: (_) async {
+            await TipitakaTtsService.instance.togglePlayPause();
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsStop',
+          callback: (_) async {
+            await TipitakaTtsService.instance.stop();
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsNextPara',
+          callback: (_) async {
+            await TipitakaTtsService.instance.nextPara();
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsPrevPara',
+          callback: (_) async {
+            await TipitakaTtsService.instance.prevPara();
+            return {'ok': true};
+          },
+        );
+        controller.addJavaScriptHandler(
+          handlerName: 'ttsUpdateSettings',
+          callback: (args) async {
+            final map = args.isNotEmpty && args.first is Map
+                ? Map<String, dynamic>.from(args.first as Map)
+                : <String, dynamic>{};
+            await TipitakaTtsService.instance.updateSettings(map);
+            return {'ok': true};
+          },
+        );
       },
       onLoadStop: (controller, _) async {
         await _updateBackState();
         await controller.evaluateJavascript(source: _languageMenuBridgeScript);
+        final st = TipitakaTtsService.instance.currentStatePayload;
+        if (st['active'] == true) {
+          _pushNativeTtsEvent(st);
+        }
       },
       onWebContentProcessDidTerminate: (controller) async {
         final suspendOnPause = ref.read(tipitakaSuspendSocketOnPauseProvider);

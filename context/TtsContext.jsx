@@ -4,12 +4,15 @@ import React, { createContext, useContext, useState, useRef, useCallback, useEff
 import { useTabs } from './TabContext';
 import { useThemeSettings } from './ThemeSettingsContext';
 import {
+  hasNativeFlutterTts,
+  callNativeTts,
   isTtsSupported,
   isAndroidChrome,
   ensureTtsVoices,
   getEnabledTtsLangIds,
-  detectViewportTopPara,
+  detectViewportStartTarget,
   buildTtsQueueFromDom,
+  findTtsHighlightBlock,
   getTtsVoices,
   pickVoiceForLang,
   TTS_LANG_ID_TO_CODE,
@@ -68,6 +71,11 @@ export function TtsProvider({ children }) {
   const tokenRef = useRef(0);
   const activeTabRef = useRef(null);
   const startingRef = useRef(false);
+  const utterRef = useRef(null);
+  const stuckTimerRef = useRef(null);
+  const nativeBookCodeRef = useRef(null);
+  const lastNativeSyncChapRef = useRef('');
+  const highlightPollRef = useRef(null);
 
   activeTabRef.current = activeTab;
 
@@ -109,9 +117,18 @@ export function TtsProvider({ children }) {
     } catch {}
   }, []);
 
-  // Track async voice loading (empty on first call in Safari/iOS).
+  // Track async voice loading (empty on first call in Safari/iOS) or fetch native OS voices.
   useEffect(() => {
     if (!isTtsSupported()) return;
+    if (hasNativeFlutterTts()) {
+      callNativeTts('ttsGetVoices')
+        .then((res) => {
+          const list = Array.isArray(res?.voices) ? res.voices : Array.isArray(res) ? res : [];
+          setVoices(list);
+        })
+        .catch(() => {});
+      return;
+    }
     const update = () => setVoices(getTtsVoices());
     update();
     try {
@@ -132,10 +149,8 @@ export function TtsProvider({ children }) {
   const highlightItem = useCallback(
     (item) => {
       clearHighlight();
-      if (!item || typeof document === 'undefined') return;
-      const row = document.querySelector(`.reader-para-row[data-para="${CSS.escape(item.para)}"]`);
-      const block =
-        row?.querySelector(`.reader-trans-block[data-trans-lang="${CSS.escape(item.langCode)}"]`) || null;
+      if (!item || typeof document === 'undefined') return false;
+      const block = findTtsHighlightBlock(item, document);
       if (block) {
         block.classList.add('tts-speaking');
         if (prefsRef.current.follow) {
@@ -147,7 +162,9 @@ export function TtsProvider({ children }) {
             } catch {}
           }
         }
+        return true;
       }
+      return false;
     },
     [clearHighlight]
   );
@@ -170,12 +187,17 @@ export function TtsProvider({ children }) {
 
   const speakAt = useCallback(
     (idx) => {
-      if (!isTtsSupported()) return;
+      if (!isTtsSupported() || hasNativeFlutterTts()) return;
       const items = itemsRef.current;
       if (idx < 0 || idx >= items.length) return;
       const item = items[idx];
       indexRef.current = idx;
       const token = ++tokenRef.current;
+      if (stuckTimerRef.current) {
+        clearTimeout(stuckTimerRef.current);
+        stuckTimerRef.current = null;
+      }
+      utterRef.current = null;
       // Cancel-then-speak back-to-back drops utterances on Chrome Android,
       // so always cancel first and speak after a short delay.
       try {
@@ -183,20 +205,23 @@ export function TtsProvider({ children }) {
       } catch {}
       setCurrent({
         para: item.para,
+        pindex: item.pindex,
+        line: item.line ?? null,
         langId: item.langId,
+        langCode: item.langCode,
         langLabel: TTS_LANG_LABEL[item.langId] || item.langId,
         index: idx,
         total: items.length,
       });
       highlightItem(item);
       const delay = isAndroidChrome() ? 250 : 60;
-      const startedAt = Date.now();
       setTimeout(() => {
         if (token !== tokenRef.current) return;
         if (!stateRef.current.playing || stateRef.current.paused) return;
         const bcp47 = TTS_LANG_ID_TO_BCP47[item.langId] || 'en-US';
         const useDefault = retryRef.current.idx === idx;
         const utter = new SpeechSynthesisUtterance(item.text);
+        utterRef.current = utter;
         const voice = useDefault ? null : resolveVoice(item.langId);
         if (voice) {
           utter.voice = voice;
@@ -210,14 +235,28 @@ export function TtsProvider({ children }) {
         utter.rate = prefsRef.current.rate;
         utter.pitch = prefsRef.current.pitch;
         utter.volume = prefsRef.current.volume;
+
+        let didStart = false;
+        const speakStartedAt = Date.now();
+        utter.onstart = () => {
+          didStart = true;
+        };
+
+        const clearStuck = () => {
+          if (stuckTimerRef.current) {
+            clearTimeout(stuckTimerRef.current);
+            stuckTimerRef.current = null;
+          }
+        };
+
         const handleEnd = () => {
+          clearStuck();
+          if (utterRef.current === utter) utterRef.current = null;
           if (token !== tokenRef.current) return;
           if (!stateRef.current.playing || stateRef.current.paused) return;
-          const elapsed = Date.now() - startedAt;
-          // Silent-voice watchdog: a real utterance cannot finish in <400ms.
-          // Instant onend means the engine had no usable voice — retry once
-          // with the system default voice before skipping the chunk.
-          if (elapsed < 400 && item.text.length > 15 && !useDefault) {
+          const elapsed = Date.now() - speakStartedAt;
+          // Silent-voice watchdog: a real utterance cannot finish in <400ms without starting.
+          if (!didStart && elapsed < 400 && item.text.length > 15 && !useDefault) {
             retryRef.current = { idx };
             speakAt(idx);
             return;
@@ -226,13 +265,25 @@ export function TtsProvider({ children }) {
         };
         utter.onend = handleEnd;
         utter.onerror = (e) => {
+          clearStuck();
+          if (utterRef.current === utter) utterRef.current = null;
           if (token !== tokenRef.current) return;
           if (e?.error === 'canceled' || e?.error === 'interrupted') return;
           handleEnd();
         };
+
+        const maxWaitMs = Math.max(25000, Math.round((item.text.length * 180) / Math.max(0.5, prefsRef.current.rate)));
+        stuckTimerRef.current = setTimeout(() => {
+          if (token !== tokenRef.current) return;
+          if (!stateRef.current.playing || stateRef.current.paused) return;
+          handleEnd();
+        }, maxWaitMs);
+
         try {
           window.speechSynthesis.speak(utter);
-        } catch {}
+        } catch {
+          clearStuck();
+        }
       }, delay);
     },
     [highlightItem, resolveVoice]
@@ -241,9 +292,24 @@ export function TtsProvider({ children }) {
   const stopInternal = useCallback(
     (keepPlayer = false) => {
       tokenRef.current++;
-      try {
-        if (isTtsSupported()) window.speechSynthesis.cancel();
-      } catch {}
+      if (stuckTimerRef.current) {
+        clearTimeout(stuckTimerRef.current);
+        stuckTimerRef.current = null;
+      }
+      if (highlightPollRef.current) {
+        clearInterval(highlightPollRef.current);
+        highlightPollRef.current = null;
+      }
+      utterRef.current = null;
+      nativeBookCodeRef.current = null;
+      lastNativeSyncChapRef.current = '';
+      if (hasNativeFlutterTts()) {
+        callNativeTts('ttsStop').catch(() => {});
+      } else {
+        try {
+          if (isTtsSupported()) window.speechSynthesis.cancel();
+        } catch {}
+      }
       itemsRef.current = [];
       indexRef.current = 0;
       clearHighlight();
@@ -294,6 +360,11 @@ export function TtsProvider({ children }) {
 
   const jumpPara = useCallback(
     (dir) => {
+      if (hasNativeFlutterTts()) {
+        if (!stateRef.current.active) return;
+        callNativeTts(dir > 0 ? 'ttsNextPara' : 'ttsPrevPara').catch(() => {});
+        return;
+      }
       if (!stateRef.current.active || itemsRef.current.length === 0) return;
       if (dir > 0) {
         // Next paragraph: first item of the next distinct para.
@@ -378,8 +449,52 @@ export function TtsProvider({ children }) {
   }, [loadChapter, openBook, speakAt, stopInternal]);
 
   const beginQueue = useCallback(
-    (langIds, startPara) => {
+    (langIds, target) => {
       if (!isTtsSupported()) return;
+      const startPara = typeof target === 'object' && target !== null ? target.para : target;
+      const startPindex = typeof target === 'object' && target !== null ? target.pindex : null;
+      const startLine = typeof target === 'object' && target !== null ? target.line : null;
+
+      if (hasNativeFlutterTts()) {
+        const tab = activeTabRef.current;
+        const bookCode = tab?.bookCode;
+        const chapterIdx = tab?.currentChapterIdx ?? 0;
+        if (!bookCode) {
+          stopInternal(true);
+          return;
+        }
+        prefsRef.current.langs = langIds;
+        setTtsLangs(langIds);
+        try {
+          localStorage.setItem(LS_KEYS.LANGS, JSON.stringify(langIds));
+          localStorage.setItem(LS_KEYS.LANGS_FOR, enabledKey);
+        } catch {}
+        nativeBookCodeRef.current = bookCode;
+        lastNativeSyncChapRef.current = `${bookCode}:${chapterIdx}`;
+        syncState({ active: true, playing: true, paused: false });
+        setShowPlayer(true);
+        setShowSettings(false);
+        setNoTransNotice(false);
+        setCurrent(null);
+        callNativeTts('ttsStart', {
+          bookCode,
+          bookTitle: tab?.title || bookCode,
+          chapterIdx,
+          startPara,
+          startPindex,
+          startLine,
+          langIds,
+          langCodes: langIds.map((id) => TTS_LANG_ID_TO_CODE[id]).filter(Boolean),
+          granularity: settings?.translationGranularity || 'sentence',
+          voices: prefsRef.current.voices,
+          rate: prefsRef.current.rate,
+          pitch: prefsRef.current.pitch,
+          volume: prefsRef.current.volume,
+          follow: prefsRef.current.follow,
+        }).catch(() => {});
+        return;
+      }
+
       // Reserve this start so a concurrent stop() aborts the voice wait below.
       const myToken = ++tokenRef.current;
       retryRef.current = { idx: -1 };
@@ -393,7 +508,7 @@ export function TtsProvider({ children }) {
       ensureTtsVoices(2500).then(() => {
         if (myToken !== tokenRef.current) return;
         if (!stateRef.current.active) return;
-        const items = buildTtsQueueFromDom(langIds, startPara);
+        const items = buildTtsQueueFromDom(langIds, startPara, startLine);
         if (items.length === 0) {
           stopInternal(true);
           return;
@@ -408,7 +523,7 @@ export function TtsProvider({ children }) {
         speakAt(0);
       });
     },
-    [enabledKey, speakAt, stopInternal, syncState]
+    [enabledKey, settings?.translationGranularity, speakAt, stopInternal, syncState]
   );
 
   const startWithLangs = useCallback(
@@ -417,8 +532,8 @@ export function TtsProvider({ children }) {
       const ids = (langIds || []).filter((id) => TTS_LANG_ID_TO_CODE[id]);
       if (ids.length === 0) return;
       setShowLangPrompt(false);
-      const startPara = detectViewportTopPara();
-      beginQueue(ids, startPara);
+      const target = detectViewportStartTarget();
+      beginQueue(ids, target);
     },
     [beginQueue]
   );
@@ -465,6 +580,11 @@ export function TtsProvider({ children }) {
   }, [enabledKey, settings, startWithLangs]);
 
   const togglePlayPause = useCallback(() => {
+    if (hasNativeFlutterTts()) {
+      if (!stateRef.current.active) return;
+      callNativeTts('ttsTogglePlayPause').catch(() => {});
+      return;
+    }
     if (!stateRef.current.active || itemsRef.current.length === 0) return;
     if (stateRef.current.paused) {
       syncState({ playing: true, paused: false });
@@ -488,9 +608,115 @@ export function TtsProvider({ children }) {
   useEffect(() => {
     if (prevBookRef.current !== activeBookCode) {
       prevBookRef.current = activeBookCode;
-      if (stateRef.current.active) stopInternal(false);
+      if (stateRef.current.active) {
+        if (hasNativeFlutterTts() && nativeBookCodeRef.current === activeBookCode) {
+          return;
+        }
+        stopInternal(false);
+      }
     }
   }, [activeBookCode, stopInternal]);
+
+  // Subscribe to native Flutter TTS state updates & chapter sync events.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !hasNativeFlutterTts()) return;
+
+    const handleNativeEvent = (ev) => {
+      if (!ev || typeof ev !== 'object') return;
+      const active = Boolean(ev.active);
+      const playing = Boolean(ev.playing);
+      const paused = Boolean(ev.paused);
+      const advancing = Boolean(ev.advancing);
+
+      syncState({ active, playing, paused });
+      setIsAdvancing(advancing);
+      if (Array.isArray(ev.langIds) && ev.langIds.length > 0) {
+        prefsRef.current.langs = ev.langIds;
+        setTtsLangs(ev.langIds);
+      }
+      if (!active) {
+        nativeBookCodeRef.current = null;
+        lastNativeSyncChapRef.current = '';
+        if (highlightPollRef.current) {
+          clearInterval(highlightPollRef.current);
+          highlightPollRef.current = null;
+        }
+        clearHighlight();
+        setCurrent(null);
+        return;
+      }
+
+      if (ev.bookCode) {
+        nativeBookCodeRef.current = ev.bookCode;
+      }
+      setShowPlayer(true);
+
+      const cur = ev.current && typeof ev.current === 'object' ? ev.current : null;
+      if (cur) {
+        setCurrent({
+          para: cur.para,
+          pindex: cur.pindex,
+          line: cur.line ?? null,
+          langId: cur.langId,
+          langCode: cur.langCode,
+          langLabel: TTS_LANG_LABEL[cur.langId] || cur.langId,
+          index: cur.index ?? 0,
+          total: cur.total ?? 0,
+        });
+
+        const targetBook = ev.bookCode;
+        const targetChap = ev.chapterIdx;
+        const tab = activeTabRef.current;
+        const chapKey = `${targetBook}:${targetChap}`;
+
+        if (
+          targetBook &&
+          typeof targetChap === 'number' &&
+          (tab?.bookCode !== targetBook || tab?.currentChapterIdx !== targetChap)
+        ) {
+          if (lastNativeSyncChapRef.current !== chapKey) {
+            lastNativeSyncChapRef.current = chapKey;
+            try {
+              if (tab?.bookCode === targetBook && typeof loadChapter === 'function') {
+                loadChapter(targetBook, targetChap);
+              } else if (typeof openBook === 'function') {
+                openBook(targetBook, { targetChapterIdx: targetChap }).then?.(() => {}).catch?.(() => {});
+              }
+            } catch {}
+          }
+          if (highlightPollRef.current) clearInterval(highlightPollRef.current);
+          let attempts = 0;
+          highlightPollRef.current = setInterval(() => {
+            attempts++;
+            if (highlightItem(cur) || attempts >= 16) {
+              clearInterval(highlightPollRef.current);
+              highlightPollRef.current = null;
+            }
+          }, 250);
+        } else {
+          lastNativeSyncChapRef.current = chapKey;
+          highlightItem(cur);
+        }
+      }
+    };
+
+    window.__tipitakaNativeTtsEvent = handleNativeEvent;
+    callNativeTts('ttsGetState')
+      .then((st) => {
+        if (st && st.active) handleNativeEvent(st);
+      })
+      .catch(() => {});
+
+    return () => {
+      if (highlightPollRef.current) {
+        clearInterval(highlightPollRef.current);
+        highlightPollRef.current = null;
+      }
+      if (window.__tipitakaNativeTtsEvent === handleNativeEvent) {
+        delete window.__tipitakaNativeTtsEvent;
+      }
+    };
+  }, [clearHighlight, highlightItem, loadChapter, openBook, syncState]);
 
   // Stop when the enabled translation set changes mid-speech (re-prompt next time).
   const prevEnabledKeyRef = useRef(enabledKey);
@@ -502,9 +728,9 @@ export function TtsProvider({ children }) {
   }, [enabledKey, stopInternal]);
 
   // Chrome (desktop + Android) auto-pauses long speech chains and never
-  // resumes on its own. Nudge it while we are actively playing.
+  // resumes on its own. Nudge it while we are actively playing in web mode.
   useEffect(() => {
-    if (!isPlaying || isPaused) return;
+    if (!isPlaying || isPaused || hasNativeFlutterTts()) return;
     const t = setInterval(() => {
       try {
         const s = window.speechSynthesis;
@@ -525,6 +751,19 @@ export function TtsProvider({ children }) {
 
   // Re-speak the current chunk so voice/rate/pitch/volume changes apply immediately.
   const reSpeakCurrent = useCallback(() => {
+    if (hasNativeFlutterTts()) {
+      if (stateRef.current.active) {
+        callNativeTts('ttsUpdateSettings', {
+          langIds: prefsRef.current.langs,
+          voices: prefsRef.current.voices,
+          rate: prefsRef.current.rate,
+          pitch: prefsRef.current.pitch,
+          volume: prefsRef.current.volume,
+          follow: prefsRef.current.follow,
+        }).catch(() => {});
+      }
+      return;
+    }
     if (!stateRef.current.active || !stateRef.current.playing || stateRef.current.paused) return;
     if (itemsRef.current.length === 0) return;
     speakAt(indexRef.current);
@@ -552,6 +791,17 @@ export function TtsProvider({ children }) {
         localStorage.setItem(LS_KEYS.LANGS, JSON.stringify(next));
         localStorage.setItem(LS_KEYS.LANGS_FOR, enabled.slice().sort().join(','));
       } catch {}
+      if (stateRef.current.active && hasNativeFlutterTts()) {
+        callNativeTts('ttsUpdateSettings', {
+          langIds: next,
+          voices: prefsRef.current.voices,
+          rate: prefsRef.current.rate,
+          pitch: prefsRef.current.pitch,
+          volume: prefsRef.current.volume,
+          follow: prefsRef.current.follow,
+        }).catch(() => {});
+        return;
+      }
       if (stateRef.current.active && itemsRef.current.length > 0) {
         const para = itemsRef.current[indexRef.current]?.para || null;
         const items = buildTtsQueueFromDom(next, para);
