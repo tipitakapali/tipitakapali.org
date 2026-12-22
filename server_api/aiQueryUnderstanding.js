@@ -1306,6 +1306,13 @@ Your duty is Step 1 of the canonical research loop:
 ## Output Schema
 Return STRICTLY valid JSON adhering to:
 {
+  "preliminary_hypothesis": {
+    "likely_answer_summary": "1-2 concise sentences of what you recall (to be verified against CST database)",
+    "exact_pali_names": ["Exact Pali story/sutta/character names"],
+    "exact_canonical_refs": ["Exact canonical refs if known, e.g. Dhp 124, MN 22"],
+    "key_pali_phrases": ["1-2 short Pali phrases to verify verbatim in CST"],
+    "confidence": "high" | "medium" | "low"
+  },
   "intent": "sutta_lookup" | "doctrinal_explanation" | "term_analysis" | "monastic_rule" | "comparison" | "grammar_analysis" | "general_dhamma",
   "detected_language": "en" | "vi" | "my" | "th" | "zh" | "si" | "pi" | "de" | "fr" | "es" | "pt" | "ja" | "ko" | "other",
   "core_question": "Single clear sentence defining what is specifically being asked",

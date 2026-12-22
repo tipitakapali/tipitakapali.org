@@ -816,6 +816,12 @@ export function buildUnderstandingPrompt(userQuery, conversationHistory = []) {
   return `You are Ani (AI Nissaya)'s Scholarly Query Decomposition Engine for the Chaṭṭha Saṅgāyana Tipiṭaka (Pāḷi Canon).
 Analyze the user's research question and return STRICTLY valid JSON:
 
+0. FIRST, recall from your own Theravāda Pāḷi Canon knowledge what exact story, sutta, commentary vatthu, Jātaka, Vinaya rule, or Abhidhamma teaching answers the question (even if unnamed or with typos like "đắt thánh" = "đắc thánh"), and output "preliminary_hypothesis":
+   - "likely_answer_summary": 1–2 concise sentences of what you recall (to be verified against CST database before citing)
+   - "exact_pali_names": exact Pāḷi story/sutta/character names (e.g. ["Kukkuṭamittanesādavatthu", "Kukkuṭamitta"])
+   - "exact_canonical_refs": exact canonical refs if known (e.g. ["Dhp 124", "MN 22", "AN 6.55"])
+   - "key_pali_phrases": 1–2 short memorable Pāḷi phrases or verse openings to verify verbatim in CST (e.g. ["Pāṇimhi ce vaṇo nāssa"])
+   - "confidence": "high" | "medium" | "low" (if unsure, set "low" and leave arrays empty rather than guessing fake citations)
 1. Break the inquiry into 1 to 4 MAIN CONCEPT GROUPS ("concept_groups").
    For EACH concept group provide:
    - "concept": short descriptive name (e.g. "Overcoming Anger", "Loving-kindness")
@@ -912,7 +918,24 @@ export function mergeUnderstandingWithLocal(aiUnd, localUnd, userQuery) {
     ...(Array.isArray(local.pali_stems) ? local.pali_stems : []),
   ])).filter(Boolean).slice(0, 12);
 
+  const rawHyp = base.preliminary_hypothesis && typeof base.preliminary_hypothesis === "object"
+    ? base.preliminary_hypothesis
+    : null;
+  const preliminaryHypothesis = rawHyp
+    ? {
+        likely_answer_summary: String(rawHyp.likely_answer_summary || "").trim(),
+        exact_pali_names: Array.from(new Set((Array.isArray(rawHyp.exact_pali_names) ? rawHyp.exact_pali_names : []).map((x) => String(x || "").trim()).filter(Boolean))).slice(0, 4),
+        exact_canonical_refs: Array.from(new Set((Array.isArray(rawHyp.exact_canonical_refs) ? rawHyp.exact_canonical_refs : []).map((x) => String(x || "").trim()).filter(Boolean))).slice(0, 4),
+        key_pali_phrases: Array.from(new Set((Array.isArray(rawHyp.key_pali_phrases) ? rawHyp.key_pali_phrases : []).map((x) => String(x || "").trim()).filter(Boolean))).slice(0, 2),
+        confidence: ["high", "medium", "low"].includes(String(rawHyp.confidence || "").toLowerCase())
+          ? String(rawHyp.confidence).toLowerCase()
+          : "medium",
+      }
+    : null;
+
   const targetSuttas = Array.from(new Set([
+    ...(preliminaryHypothesis?.exact_pali_names || []),
+    ...(preliminaryHypothesis?.exact_canonical_refs || []),
     ...(Array.isArray(local.target_sutta_names) ? local.target_sutta_names : []),
     ...(Array.isArray(base.target_sutta_names) ? base.target_sutta_names : []),
   ])).filter(Boolean).slice(0, 6);
@@ -965,6 +988,7 @@ export function mergeUnderstandingWithLocal(aiUnd, localUnd, userQuery) {
       : (local.needs_bold_definitions !== undefined ? Boolean(local.needs_bold_definitions) : keyTermsForBoldDef.length > 0),
     key_terms_for_bold_def: keyTermsForBoldDef,
     target_sutta_names: targetSuttas,
+    preliminary_hypothesis: preliminaryHypothesis,
     semantic_query: String(base.semantic_query || "").trim() || userQuery,
     recommended_locations: recLoc,
     default_sutta_para: local.default_sutta_para ?? base.default_sutta_para ?? null,
@@ -1167,9 +1191,11 @@ export function buildEvidenceContextBlock(allCollectedEvidence) {
 const kAiDefaultToolSystemPrompt = `You are Ani (AI Nissaya), the dedicated scholarly AI assistant for the Chaṭṭha Saṅgāyana Tipiṭaka (Pāḷi Canon).
 Your duty is to systematically investigate the Dhamma through precise canonical research using the available database tools.
 
-## Research & Verification Strategy (Concept-Group & Deep Canonical Reasoning)
-1. **Review Step 1 Concept Groups & Bootstrap Hits**: Initial concept-group hits, sutta sections, and bold definitions may already be supplied below. Do NOT redundantly re-run identical queries.
-2. **Targeted Multi-Concept Discovery**: If additional perspectives or specific Nikāyas/Piṭakas are needed, call \`search_concepts\` with refined concept groups (Pāḷi stems + English synonyms) or \`search_by_category\`.
+## Research & Verification Strategy (Recall-Then-Verify & Deep Canonical Reasoning)
+1. **Review Step 1 Hypothesis & Bootstrap Hits**: Step 1 may include a \`preliminary_hypothesis\` and parallel bootstrap verification results below. Do NOT redundantly re-run identical queries.
+2. **Recall-Then-Verify & Semantic Discovery**:
+   - If the bootstrap verified \`preliminary_hypothesis\` (located exact \`book_code\`, \`chapter_index\`, \`para_index\` hits), fetch the full Pāḷi + translation paragraphs in ONE \`get_paragraph_content_batch\` call (plus \`get_commentaries\` / \`get_dictionary_batch\` if helpful) and call \`final_answer\` immediately.
+   - If the hypothesis was NOT confirmed by the database, NEVER cite it from memory — run \`semantic_search\` (with English + key Pāḷi terms across all 217 books), \`search_sections\`, or \`search_concepts\` to find the real canonical source.
 3. **Verify Full Passages & Sentences**:
    - Call \`get_paragraph_content_batch\` (or \`get_paragraph_content\`) on the best candidate Mūla passages so your answer quotes authentic full Pāḷi text + translations rather than truncated snippets.
    - For verse/sentence-level precision or line-by-line analysis, call \`get_sentences\` (shared line_id, 99.7% Pāḷi↔translation match).
@@ -1719,16 +1745,23 @@ export async function runClientAiAgent({
         limit: 8,
       },
     });
-    if (understanding.target_sutta_names?.length > 0) {
-      for (const sName of understanding.target_sutta_names.slice(0, 2)) {
-        const cleanName = sName.replace(/\s*\(.*?\)/, "").trim();
-        if (cleanName) {
-          bootstrapSpecs.push({
-            name: "search_sections",
-            args: { query: cleanName },
-          });
-        }
-      }
+    const sectionTargets = Array.from(new Set([
+      ...(understanding.preliminary_hypothesis?.exact_pali_names || []),
+      ...(understanding.preliminary_hypothesis?.exact_canonical_refs || []),
+      ...(understanding.target_sutta_names || []).map((s) => s.replace(/\s*\(.*?\)/, "").trim()),
+    ].filter(Boolean))).slice(0, 3);
+    for (const q of sectionTargets) {
+      bootstrapSpecs.push({
+        name: "search_sections",
+        args: { query: q },
+      });
+    }
+    const hypPhrase = understanding.preliminary_hypothesis?.key_pali_phrases?.[0];
+    if (hypPhrase && hypPhrase.length >= 6) {
+      bootstrapSpecs.push({
+        name: "search_tipitaka",
+        args: { query: hypPhrase, langs: targetLangs },
+      });
     }
     if (understanding.needs_bold_definitions && understanding.key_terms_for_bold_def?.length > 0) {
       bootstrapSpecs.push({
@@ -1803,12 +1836,15 @@ export async function runClientAiAgent({
       .map((g, i) => `  ${i + 1}. ${g.concept} — Pāḷi: [${(g.pali_terms || []).join(", ")}] | Stems: [${(g.pali_stems || []).join(", ")}] | English: [${(g.english_keywords || []).join(", ")}]`)
       .join("\n");
 
+    const hypBlock = understanding.preliminary_hypothesis?.likely_answer_summary
+      ? `\n- AI Preliminary Hypothesis [UNVERIFIED HYPOTHESIS — VERIFY IN DATABASE BEFORE CITING]: ${understanding.preliminary_hypothesis.likely_answer_summary}`
+      : "";
     toolSystemPrompt += `\n\n## STEP 1 CONCEPT-GROUP DECOMPOSITION:
 - Intent: ${understanding.intent}
 - User Language: ${understanding.detected_language} (Translation langs: ${targetLangs.join(", ")})
 - Main Concept Groups:\n${conceptLines || "  None"}
 - Target Suttas: ${(understanding.target_sutta_names || []).join(", ") || "None"}
-- Key Terms for Bold Definitions: ${(understanding.key_terms_for_bold_def || []).join(", ") || "None"}
+- Key Terms for Bold Definitions: ${(understanding.key_terms_for_bold_def || []).join(", ") || "None"}${hypBlock}
 Read full Pāḷi paragraphs & translations for the strongest candidate citations using get_paragraph_content_batch (or get_sentences for verse/sentence precision), consult get_commentaries / get_dictionary_batch if needed, and call final_answer promptly once verified.`;
 
     const maxIterations = 3;

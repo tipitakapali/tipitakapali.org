@@ -300,6 +300,15 @@ function QueryUnderstandingCard({ understanding, isStreaming }) {
             </div>
           )}
 
+          {understanding.preliminary_hypothesis?.likely_answer_summary && (
+            <div className="text-[11px] text-[var(--text-secondary)] bg-[var(--bg-card)]/40 p-2 rounded-lg border border-[var(--accent-border)]/70 space-y-1">
+              <div className="font-bold text-[10px] uppercase tracking-wider text-[var(--accent)]">
+                AI Hypothesis (Verifying in Tipiṭaka)
+              </div>
+              <div className="leading-relaxed">{understanding.preliminary_hypothesis.likely_answer_summary}</div>
+            </div>
+          )}
+
           {/* Concept Groups (Multi-concept Pāḷi + English Synonym Matrix) */}
           {conceptGroups.length > 0 && (
             <div className="space-y-1.5 pt-0.5">
