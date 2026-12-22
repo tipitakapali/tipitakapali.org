@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import Database from 'better-sqlite3';
 import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
 const DB_DIR = path.join(ROOT, 'server_api', 'db');
+const require = createRequire(path.join(ROOT, 'server_api', 'package.json'));
+const Database = require('better-sqlite3');
 
 const { initSemanticSearchEngine, semanticSearch } = require(path.join(ROOT, 'server_api', 'semanticSearchEngine.js'));
 
