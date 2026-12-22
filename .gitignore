@@ -17,6 +17,8 @@ next_tipitakapali.org/
 *.db-*
 *.db.bak
 *.db
+*.vec
+.hf_cache/
 
 # Dictionary edge-cache warmer outputs (scripts/warm_dict_cache.py)
 scripts/dict_word_frequencies.tsv

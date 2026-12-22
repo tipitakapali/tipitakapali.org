@@ -71,6 +71,42 @@ export const kAiToolDeclarations = [
     },
   },
   {
+    name: "semantic_search",
+    description:
+      "Semantic vector search across all 217 Tipiṭaka books (Pāḷi + English) using multilingual embeddings. " +
+      "Best for thematic questions, parables/similes, natural-language queries, or when exact Pāḷi/English keywords are unknown. " +
+      "Returns full passages with [book_code:cX:pY] citations and phrase-by-phrase Inline Nissaya alignments when available.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        query: {
+          type: "STRING",
+          description: "Natural-language search query (English, Pāḷi, or user language).",
+        },
+        categories: {
+          type: "ARRAY",
+          description: "Optional Piṭaka / layer filter: [\"vinaya\", \"sutta\", \"abhidhamma\", \"mula\", \"atthakatha\", \"tika\"].",
+          items: { type: "STRING" },
+        },
+        nikayas: {
+          type: "ARRAY",
+          description: "Optional Nikāya filter: [\"dn\", \"mn\", \"sn\", \"an\", \"kn\", \"dhp\", \"ja\"].",
+          items: { type: "STRING" },
+        },
+        langs: {
+          type: "ARRAY",
+          description: "Optional translation languages to hydrate (defaults to [\"en\"]).",
+          items: { type: "STRING" },
+        },
+        limit: {
+          type: "INTEGER",
+          description: "Maximum passages to return (default 10, max 25).",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
     name: "get_bold_definitions",
     description:
       "Query 387,000+ pre-indexed canonical & commentarial BOLD DEFINITIONS (<b>lemma</b> glosses from Aṭṭhakathā, Ṭīkā, Visuddhimagga, Abhidhammatthasaṅgaha, and Mūla). " +
@@ -1028,6 +1064,9 @@ export function buildEvidenceContextBlock(allCollectedEvidence) {
         if (p.translation_en) evidenceContext += `> Translation [en]: "${String(p.translation_en).slice(0, 600)}"\n`;
         if (p.translation_vi) evidenceContext += `> Translation [vi]: "${String(p.translation_vi).slice(0, 600)}"\n`;
       }
+      if (p.inline_nissaya) {
+        evidenceContext += `> Inline Nissaya: "${String(p.inline_nissaya).slice(0, 550)}"\n`;
+      }
       evidenceContext += "\n";
     }
   }
@@ -1214,6 +1253,24 @@ function formatCompactToolResponse(toolName, result) {
           para_index: r.para_index,
           citation: r.citation_ref,
           snippet: (r.snippet || "").slice(0, 200),
+        })),
+      };
+    case "semantic_search":
+      return {
+        count: result.results?.length || 0,
+        passages: (result.results || []).slice(0, 10).map((p) => ({
+          book_code: p.book_code,
+          book_title: p.book_title,
+          chapter_index: p.chapter_index,
+          sutta_title: p.sutta_title,
+          para_index: p.para_index,
+          score: p.score,
+          citation: p.citation_ref,
+          pali: (p.pali || "").slice(0, 420),
+          translations: Object.fromEntries(
+            Object.entries(p.translations || {}).slice(0, 2).map(([k, v]) => [k, String(v || "").slice(0, 400)])
+          ),
+          ...(p.inline_nissaya ? { inline_nissaya: p.inline_nissaya } : {}),
         })),
       };
     case "search_tipitaka":
@@ -1447,7 +1504,7 @@ function accumulateToolEvidence(allCollectedEvidence, toolName, resObj) {
   if (!resObj) return;
   if (toolName === "search_sections" && resObj.results) {
     allCollectedEvidence.sections.push(...resObj.results);
-  } else if ((toolName === "search_concepts" || toolName === "search_tipitaka" || toolName === "search_tipitaka_batch" || toolName === "search_by_category") && resObj.results) {
+  } else if ((toolName === "search_concepts" || toolName === "semantic_search" || toolName === "search_tipitaka" || toolName === "search_tipitaka_batch" || toolName === "search_by_category") && resObj.results) {
     allCollectedEvidence.passages.push(...resObj.results);
   } else if ((toolName === "get_paragraph_content" || toolName === "get_paragraph_content_batch") && resObj.passages) {
     allCollectedEvidence.passages.push(...resObj.passages);

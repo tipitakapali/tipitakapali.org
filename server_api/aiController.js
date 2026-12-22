@@ -21,6 +21,11 @@ const {
   normalizeConceptGroups,
   detectLanguage,
 } = require('./aiQueryUnderstanding');
+const {
+  initSemanticSearchEngine,
+  semanticSearch,
+  getInlineNissayaSnippet,
+} = require('./semanticSearchEngine');
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  DATABASE CONNECTIONS & BOOK CODE RESOLVER
@@ -207,6 +212,11 @@ function initAiController({ db, dbFts: fts, resolveDbPath, boldLinkedEngine = nu
   resolveDbPathFn = resolveDbPath || ((f) => path.join(__dirname, 'db', f));
   if (boldLinkedEngine) boldLinkedEngineRef = boldLinkedEngine;
   if (translationEngine) translationEngineRef = translationEngine;
+  initSemanticSearchEngine({
+    getDbTipitaka: () => dbTipitaka,
+    resolveDbPath: resolveDbPathFn,
+    getTranslationDb,
+  });
 
   // Load book mapping from epitaka.db or tipitaka.db
   try {
@@ -537,6 +547,42 @@ const kAiToolDeclarations = [
     },
   },
   {
+    name: 'semantic_search',
+    description:
+      'Semantic vector search across all 217 Tipiṭaka books (Pāḷi + English) using multilingual embeddings. ' +
+      'Best for thematic questions, parables/similes, natural-language queries, or when exact Pāḷi/English keywords are unknown. ' +
+      'Returns full passages with [book_code:cX:pY] citations and phrase-by-phrase Inline Nissaya alignments when available.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: {
+          type: 'STRING',
+          description: 'Natural-language search query (English, Pāḷi, or user language).',
+        },
+        categories: {
+          type: 'ARRAY',
+          description: 'Optional Piṭaka / layer filter: ["vinaya", "sutta", "abhidhamma", "mula", "atthakatha", "tika"].',
+          items: { type: 'STRING' },
+        },
+        nikayas: {
+          type: 'ARRAY',
+          description: 'Optional Nikāya filter: ["dn", "mn", "sn", "an", "kn", "dhp", "ja"].',
+          items: { type: 'STRING' },
+        },
+        langs: {
+          type: 'ARRAY',
+          description: 'Optional translation languages to hydrate (defaults to ["en"]).',
+          items: { type: 'STRING' },
+        },
+        limit: {
+          type: 'INTEGER',
+          description: 'Maximum passages to return (default 10, max 25).',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'search_tipitaka_batch',
     description:
       'Search the Tipitaka using MULTIPLE different search terms simultaneously. ' +
@@ -828,7 +874,8 @@ Your duty is to systematically investigate the Dhamma through precise canonical 
 
 ## Available Research Tools
 1. search_concepts(concept_groups, categories, nikayas, langs, limit) — **PRIMARY TOOL for research questions**: Intersects 1–4 main concept groups with Pāḷi terms/stems AND English synonyms across Pāḷi Canon + translation FTS5 indexes, ranked by concept coverage & Mūla priority.
-2. get_bold_definitions(word, langs, limit) / get_bold_definitions_batch(words, langs) — **PRIMARY TOOL for term definitions**: Queries 387,000+ pre-indexed canonical & commentarial bold definitions (Aṭṭhakathā, Ṭīkā, Visuddhimagga, Abhidhammatthasaṅgaha, Mūla) with exact sentence citations [book:cX:pY-LZ].
+2. semantic_search(query, categories, nikayas, langs, limit) — **SEMANTIC VECTOR SEARCH across all 217 books**: Best for thematic, conceptual, simile/parable, or natural-language questions when exact keywords are unknown. Call in parallel with search_concepts during Phase 1!
+3. get_bold_definitions(word, langs, limit) / get_bold_definitions_batch(words, langs) — **PRIMARY TOOL for term definitions**: Queries 387,000+ pre-indexed canonical & commentarial bold definitions (Aṭṭhakathā, Ṭīkā, Visuddhimagga, Abhidhammatthasaṅgaha, Mūla) with exact sentence citations [book:cX:pY-LZ].
 3. search_sections(query) — Search sutta and vagga titles + 121k summaries across all 217 books (also resolves direct citations like MN 18, DN 22, SN 56.11, AN 3.65, Dhp 183).
 4. get_headings(book_code, chapter_index) — Get table of contents, vagga outlines, and chapter structure for a book.
 5. get_section(book_code, chapter_index, para_start) — Read section overview, outline, and study guides.
@@ -1951,6 +1998,15 @@ function aiGetParagraphContent({
         }
       }
 
+      const nissaya = getInlineNissayaSnippet({
+        bookCode: p.book_code,
+        chapterIndex: p.chapter_index,
+        paraStart: p.para_index,
+        paraEnd: p.para_index,
+        lang: 'en',
+        maxChars: 550,
+      });
+
       passages.push({
         guid: p.guid,
         book_code: p.book_code,
@@ -1962,6 +2018,7 @@ function aiGetParagraphContent({
         para_num: p.para_num,
         pali: p.pali_text,
         translations,
+        ...(nissaya ? { inline_nissaya: nissaya } : {}),
         citation_ref: `[${p.book_code}:c${p.chapter_index}:p${p.para_index}]`,
         citation_url: buildCanonicalUrl(p.book_code, p.chapter_index, p.para_num, p.para_index),
       });
@@ -2399,8 +2456,22 @@ function aiGetBooks() {
 //  CENTRAL TOOL DISPATCHER
 // ═══════════════════════════════════════════════════════════════════════════
 
+async function aiSemanticSearch(args = {}) {
+  return semanticSearch({
+    query: args.query || args.q || '',
+    categories: args.categories || (args.category ? [args.category] : []),
+    nikayas: args.nikayas || (args.nikaya ? [args.nikaya] : []),
+    pitaka: args.pitaka || '',
+    layer: args.layer || '',
+    langs: args.langs || ['en'],
+    limit: args.limit || 10,
+  });
+}
+
 async function executeAiTool(name, args = {}) {
   switch (name) {
+    case 'semantic_search':
+      return aiSemanticSearch(args);
     case 'search_concepts':
       return aiSearchConcepts({
         concept_groups: args.concept_groups || args.groups || [],
@@ -2429,6 +2500,24 @@ async function executeAiTool(name, args = {}) {
     }
     case 'search_sections':
       return aiSearchSections({ query: args.query, limit: 15 });
+    case 'semantic_search':
+      return {
+        count: result.results?.length || 0,
+        passages: (result.results || []).slice(0, 10).map((p) => ({
+          book_code: p.book_code,
+          book_title: p.book_title,
+          chapter_index: p.chapter_index,
+          sutta_title: p.sutta_title,
+          para_index: p.para_index,
+          score: p.score,
+          citation: p.citation_ref,
+          pali: (p.pali || '').slice(0, 420),
+          translations: Object.fromEntries(
+            Object.entries(p.translations || {}).slice(0, 2).map(([k, v]) => [k, String(v || '').slice(0, 400)])
+          ),
+          ...(p.inline_nissaya ? { inline_nissaya: p.inline_nissaya } : {}),
+        })),
+      };
     case 'search_tipitaka':
       return aiSearchTipitaka({ query: args.query, limit: 15, langs: args.langs || ['en', 'vi'] });
     case 'search_tipitaka_batch': {
@@ -2804,6 +2893,24 @@ function formatCompactToolResponse(toolName, result) {
           para_index: r.para_index,
           citation: r.citation_ref,
           snippet: (r.snippet || '').slice(0, 200),
+        })),
+      };
+    case 'semantic_search':
+      return {
+        count: result.results?.length || 0,
+        passages: (result.results || []).slice(0, 10).map((p) => ({
+          book_code: p.book_code,
+          book_title: p.book_title,
+          chapter_index: p.chapter_index,
+          sutta_title: p.sutta_title,
+          para_index: p.para_index,
+          score: p.score,
+          citation: p.citation_ref,
+          pali: (p.pali || '').slice(0, 420),
+          translations: Object.fromEntries(
+            Object.entries(p.translations || {}).slice(0, 2).map(([k, v]) => [k, String(v || '').slice(0, 400)])
+          ),
+          ...(p.inline_nissaya ? { inline_nissaya: p.inline_nissaya } : {}),
         })),
       };
     case 'search_tipitaka':
@@ -3377,7 +3484,7 @@ Execute this strategy systematically. Use search_concepts with the concept group
         // Accumulate evidence
         if (spec.name === 'search_sections' && resObj.results) {
           allCollectedEvidence.sections.push(...resObj.results);
-        } else if ((spec.name === 'search_concepts' || spec.name === 'search_tipitaka' || spec.name === 'search_tipitaka_batch' || spec.name === 'search_by_category') && resObj.results) {
+        } else if ((spec.name === 'search_concepts' || spec.name === 'semantic_search' || spec.name === 'search_tipitaka' || spec.name === 'search_tipitaka_batch' || spec.name === 'search_by_category') && resObj.results) {
           allCollectedEvidence.passages.push(...resObj.results);
         } else if ((spec.name === 'get_paragraph_content' || spec.name === 'get_paragraph_content_batch') && resObj.passages) {
           allCollectedEvidence.passages.push(...resObj.passages);
@@ -3534,7 +3641,7 @@ Execute this strategy systematically. Use search_concepts with the concept group
         // Accumulate evidence
         if (spec.name === 'search_sections' && resObj.results) {
           allCollectedEvidence.sections.push(...resObj.results);
-        } else if ((spec.name === 'search_concepts' || spec.name === 'search_tipitaka' || spec.name === 'search_tipitaka_batch' || spec.name === 'search_by_category') && resObj.results) {
+        } else if ((spec.name === 'search_concepts' || spec.name === 'semantic_search' || spec.name === 'search_tipitaka' || spec.name === 'search_tipitaka_batch' || spec.name === 'search_by_category') && resObj.results) {
           allCollectedEvidence.passages.push(...resObj.results);
         } else if ((spec.name === 'get_paragraph_content' || spec.name === 'get_paragraph_content_batch') && resObj.passages) {
           allCollectedEvidence.passages.push(...resObj.passages);
@@ -3634,6 +3741,9 @@ function buildSynthesisContextBlock(evidence) {
       block += `Pāḷi Text:\n${p.pali || p.text || p.snippet}\n`;
       if (p.translations?.en || p.translation_en) {
         block += `English Translation:\n${p.translations?.en || p.translation_en}\n`;
+      }
+      if (p.inline_nissaya) {
+        block += `Inline Nissaya (Phrase-by-Phrase): ${p.inline_nissaya}\n`;
       }
       block += `\n`;
     }
@@ -3741,6 +3851,20 @@ function registerAiRoutes(fastify) {
   fastify.post('/api/ai/search_concepts', async (req) => {
     const body = req.body || {};
     return executeAiTool('search_concepts', body);
+  });
+
+  fastify.get('/api/ai/semantic_search', async (req) => {
+    const q = req.query.q || req.query.query || '';
+    const limit = parseInt(req.query.limit || '10', 10);
+    const categories = req.query.category ? [req.query.category] : (req.query.categories ? String(req.query.categories).split(',').filter(Boolean) : []);
+    const nikayas = req.query.nikaya ? [req.query.nikaya] : (req.query.nikayas ? String(req.query.nikayas).split(',').filter(Boolean) : []);
+    const langs = req.query.langs ? String(req.query.langs).split(',').map((s) => s.trim()).filter(Boolean) : ['en'];
+    return aiSemanticSearch({ query: q, categories, nikayas, langs, limit });
+  });
+
+  fastify.post('/api/ai/semantic_search', async (req) => {
+    const body = req.body || {};
+    return aiSemanticSearch(body);
   });
 
   fastify.get('/api/ai/bold_definitions', async (req) => {

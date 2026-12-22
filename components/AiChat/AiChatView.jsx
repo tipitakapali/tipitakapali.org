@@ -85,6 +85,8 @@ function getToolMeta(toolName) {
   switch (toolName) {
     case 'search_concepts':
       return { label: 'Concept-Group Search', icon: Brain, color: 'text-indigo-500 dark:text-indigo-400' };
+    case 'semantic_search':
+      return { label: 'Semantic Canon Search (217 Books)', icon: Sparkles, color: 'text-emerald-500 dark:text-emerald-400' };
     case 'get_bold_definitions':
     case 'get_bold_definitions_batch':
       return { label: 'Canonical Bold Definitions', icon: Quote, color: 'text-rose-500 dark:text-rose-400' };
