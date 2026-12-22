@@ -1629,6 +1629,18 @@ def _parse_json_response(text: str) -> Dict[str, Any]:
         return json.loads(cleaned)
 
 
+class SafetyBlockError(Exception):
+    """Raised when an LLM provider refuses/blocks a prompt or response due to safety filters."""
+
+
+GEMINI_SAFETY_SETTINGS: List[Dict[str, str]] = [
+    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+]
+
+
 def call_llm_batch(
     provider: str,
     api_key: str,
@@ -2135,6 +2147,7 @@ def _call_llm_batch_once(
             combined_prompt = f"{system_prompt}\n\nINPUT JSON:\n{user_json}\n\nOUTPUT ONLY VALID JSON:"
             body: Dict[str, Any] = {
                 "contents": [{"role": "user", "parts": [{"text": combined_prompt}]}],
+                "safetySettings": GEMINI_SAFETY_SETTINGS,
                 "generationConfig": {
                     "temperature": 0.1,
                     "maxOutputTokens": 8192,
@@ -2146,6 +2159,7 @@ def _call_llm_batch_once(
             body = {
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_json}]}],
+                "safetySettings": GEMINI_SAFETY_SETTINGS,
                 "generationConfig": {
                     "temperature": 0.1,
                     "maxOutputTokens": 8192,
@@ -2162,8 +2176,20 @@ def _call_llm_batch_once(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
 
-        parts = raw.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        prompt_feedback = raw.get("promptFeedback") or {}
+        block_reason = prompt_feedback.get("blockReason")
+        candidates = raw.get("candidates") or []
+        if block_reason and not candidates:
+            raise SafetyBlockError(f"Gemini prompt blocked: {block_reason}")
+        first_cand = candidates[0] if candidates and isinstance(candidates[0], dict) else {}
+        finish_reason = str(first_cand.get("finishReason") or "").upper()
+        parts = (first_cand.get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
+        if not text.strip() and (
+            finish_reason in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY")
+            or block_reason
+        ):
+            raise SafetyBlockError(f"Gemini response blocked ({finish_reason or block_reason})")
         parsed = _parse_json_response(text)
         u = raw.get("usageMetadata", {})
         usage = {
@@ -2218,7 +2244,12 @@ def _call_llm_batch_once(
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
 
-    content = raw["choices"][0]["message"].get("content") or ""
+    choices = raw.get("choices") or []
+    first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+    finish_reason = str(first_choice.get("finish_reason") or "").lower()
+    content = (first_choice.get("message") or {}).get("content") or ""
+    if not content.strip() and finish_reason in ("content_filter", "safety"):
+        raise SafetyBlockError(f"{provider} response blocked ({finish_reason})")
     parsed = _parse_json_response(content)
     u = raw.get("usage", {})
     usage = {
@@ -2269,7 +2300,7 @@ def _call_batch_resilient(
 
     try:
         return caller(**call_kwargs)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, SafetyBlockError) as exc:
         if len(payload) > 1:
             mid = len(payload) // 2
             left_items, left_u = _call_batch_resilient(
@@ -2301,7 +2332,8 @@ def _call_batch_resilient(
                 "completion_tokens": left_u.get("completion_tokens", 0) + right_u.get("completion_tokens", 0),
             }
         sid = payload[0].get("id", "?") if payload else "?"
-        print(f"    [warn] JSON parse failed on single sentence {sid}: {exc}", file=sys.stderr)
+        kind = "Safety-blocked" if isinstance(exc, SafetyBlockError) else "JSON parse failed"
+        print(f"    [warn] {kind} on single sentence {sid}: {exc}", file=sys.stderr)
         return [], {"prompt_tokens": 0, "completion_tokens": 0}
 
 
@@ -2377,6 +2409,8 @@ def call_gemini_rotated(
             return items, usage
         except json.JSONDecodeError:
             rotator.record_result(key, success=False, error="JSONDecodeError", model=cur_model)
+            raise
+        except SafetyBlockError:
             raise
         except urllib.error.HTTPError as e:
             err_body = (e.read().decode("utf-8", errors="replace")[:400] if getattr(e, "fp", None) is not None else str(e.reason or ""))
