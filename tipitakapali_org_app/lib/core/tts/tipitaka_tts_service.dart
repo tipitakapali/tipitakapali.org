@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'tipitaka_tts_engine.dart';
@@ -152,6 +154,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
   bool _audioFocusActive = false;
   int _consecutiveFailures = 0;
   String? _errorNotice;
+  Uri? _artworkUri;
   String _lastMediaSig = '';
   String _lastStateSig = '';
 
@@ -234,6 +237,33 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
       });
       _audioSession = session;
     } catch (_) {}
+  }
+
+  Future<Uri?> _ensureArtworkUri() async {
+    try {
+      final cached = _artworkUri;
+      if (cached != null && File.fromUri(cached).existsSync()) {
+        return cached;
+      }
+      Directory dir;
+      try {
+        dir = await getApplicationSupportDirectory();
+      } catch (_) {
+        dir = await getTemporaryDirectory();
+      }
+      final file = File('${dir.path}/tipitakapali_tts_artwork_v1.png');
+      if (!await file.exists() || await file.length() == 0) {
+        final data = await rootBundle.load('assets/icons/tts_artwork.png');
+        await file.writeAsBytes(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          flush: true,
+        );
+      }
+      _artworkUri = file.uri;
+      return _artworkUri;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _setAudioFocus(bool active) async {
@@ -319,6 +349,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
     _lastStateSig = '';
 
     await _ensureAudioSession();
+    await _ensureArtworkUri();
     await _setAudioFocus(true);
     _setWakelock(true);
     _emitState();
@@ -643,7 +674,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
       final artist = _chapterCount > 0
           ? 'Chapter ${_chapterIdx + 1} / $_chapterCount'
           : 'Chapter ${_chapterIdx + 1}';
-      final mediaSig = '$mediaId|$title|$artist';
+      final mediaSig = '$mediaId|$title|$artist|${_artworkUri ?? ''}';
       if (mediaSig != _lastMediaSig) {
         _lastMediaSig = mediaSig;
         final mi = MediaItem(
@@ -651,6 +682,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
           album: _bookTitle.isNotEmpty ? _bookTitle : _bookCode,
           title: title,
           artist: artist,
+          artUri: _artworkUri,
         );
         queue.add([mi]);
         mediaItem.add(mi);
