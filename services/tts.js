@@ -592,9 +592,10 @@ function scoreTtsVoice(v, bcp47, prefix) {
   let s = 0;
   const id = `${v.voiceURI || ''} ${v.name || ''}`.toLowerCase();
   const isMale = /male/.test(id) && !/female/.test(id);
+  if (id.includes('siri') || id.includes('gryphon-neural')) s += 8;
   if (id.includes('google')) s += 5;
   if (isMale) s += 4;
-  if (/premium|siri|neural|natural/.test(id)) s += 3;
+  if (/premium|neural|natural/.test(id)) s += 3;
   else if (v.quality === 'premium') s += 3;
   if (v.quality === 'enhanced' || /enhanced/.test(id)) s += 2;
   if (v.localService === false) s += 1;

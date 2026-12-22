@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import 'tipitaka_tts_voice.dart';
@@ -39,10 +40,219 @@ abstract class TipitakaTtsEngine {
 }
 
 TipitakaTtsEngine createPlatformTtsEngine() {
+  if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+    return AppleNativeTtsEngine();
+  }
   if (!kIsWeb && Platform.isLinux) {
     return LinuxProcessTtsEngine();
   }
   return FlutterTtsEngine();
+}
+
+class AppleNativeTtsEngine implements TipitakaTtsEngine {
+  static const MethodChannel _channel = MethodChannel('tipitakapali/apple_tts');
+
+  bool _initialized = false;
+  int _utteranceSeq = 0;
+  Completer<SpeakResult>? _activeCompleter;
+  int? _activeSeq;
+  DateTime? _activeStartedAt;
+
+  List<TtsVoiceInfo> _parsedVoices = const [];
+  final Map<String, TtsVoiceInfo> _voiceByUri = {};
+  FlutterTtsEngine? _fallback;
+
+  @override
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onFinished' && call.arguments is Map) {
+        final args = call.arguments as Map;
+        final seq = (args['seq'] as num?)?.toInt();
+        final cancelled = args['cancelled'] == true;
+        _completeActive(
+          completed: !cancelled,
+          expectedSeq: seq,
+        );
+      }
+    });
+  }
+
+  void _completeActive({
+    required bool completed,
+    bool errored = false,
+    bool timedOut = false,
+    int? expectedSeq,
+  }) {
+    if (expectedSeq != null && expectedSeq != _activeSeq) return;
+    final c = _activeCompleter;
+    if (c == null || c.isCompleted) return;
+    final elapsed = _activeStartedAt != null
+        ? DateTime.now().difference(_activeStartedAt!).inMilliseconds
+        : 0;
+    _activeCompleter = null;
+    _activeSeq = null;
+    _activeStartedAt = null;
+    c.complete(SpeakResult(
+      completed: completed,
+      errored: errored,
+      timedOut: timedOut,
+      elapsedMs: elapsed,
+    ));
+  }
+
+  @override
+  void clearVoiceCache() {
+    _parsedVoices = const [];
+    _voiceByUri.clear();
+    _fallback?.clearVoiceCache();
+  }
+
+  Future<List<TtsVoiceInfo>> _loadParsedVoices() async {
+    await init();
+    if (_parsedVoices.isNotEmpty) return _parsedVoices;
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('listVoices');
+      if (raw != null) {
+        final parsed = parseSystemVoices(raw);
+        _parsedVoices = parsed;
+        _voiceByUri.clear();
+        for (final v in parsed) {
+          _voiceByUri[v.uri] = v;
+        }
+        return parsed;
+      }
+    } on MissingPluginException {
+      return const [];
+    } catch (_) {}
+    return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getVoices() async {
+    if (_fallback != null) return _fallback!.getVoices();
+    final parsed = await _loadParsedVoices();
+    return parsed.map((v) => v.toBridgeMap()).toList();
+  }
+
+  @override
+  Future<SpeakResult> speak({
+    required String text,
+    required String bcp47,
+    String? voiceUri,
+    required double uiRate,
+    required double pitch,
+    required double volume,
+  }) async {
+    if (_fallback != null) {
+      return _fallback!.speak(
+        text: text,
+        bcp47: bcp47,
+        voiceUri: voiceUri,
+        uiRate: uiRate,
+        pitch: pitch,
+        volume: volume,
+      );
+    }
+
+    await init();
+    if (_activeCompleter != null && !_activeCompleter!.isCompleted) {
+      _completeActive(completed: false);
+    }
+
+    final seq = ++_utteranceSeq;
+    final completer = Completer<SpeakResult>();
+    _activeCompleter = completer;
+    _activeSeq = seq;
+    _activeStartedAt = DateTime.now();
+
+    final timeoutMs =
+        ((text.length * 190 / uiRate.clamp(0.5, 2.0)).round() + 6000)
+            .clamp(6000, 240000);
+    final timer = Timer(Duration(milliseconds: timeoutMs), () {
+      if (seq == _activeSeq && !completer.isCompleted) {
+        unawaited(_channel.invokeMethod('stop').catchError((_) {}));
+        _completeActive(completed: true, timedOut: true, expectedSeq: seq);
+      }
+    });
+
+    try {
+      TtsVoiceInfo? chosen;
+      if (voiceUri != null && voiceUri.isNotEmpty) {
+        if (_voiceByUri.isEmpty) await _loadParsedVoices();
+        chosen = _voiceByUri[voiceUri];
+      } else {
+        final voices = await _loadParsedVoices();
+        chosen = pickBestVoiceForLocale(
+          voices,
+          bcp47,
+          systemLocale: Platform.localeName,
+        );
+      }
+
+      final ok = await _channel.invokeMethod<bool>('speak', {
+        'text': text,
+        'bcp47': bcp47,
+        if (chosen != null && chosen.identifier.isNotEmpty)
+          'identifier': chosen.identifier,
+        'rate': uiRate.clamp(0.5, 2.0),
+        'pitch': pitch.clamp(0.5, 2.0),
+        'volume': volume.clamp(0.0, 1.0),
+        'seq': seq,
+      });
+
+      if (ok != true && seq == _activeSeq && !completer.isCompleted) {
+        _completeActive(completed: true, errored: true, expectedSeq: seq);
+      }
+    } on MissingPluginException {
+      timer.cancel();
+      _activeCompleter = null;
+      _activeSeq = null;
+      _activeStartedAt = null;
+      _fallback = FlutterTtsEngine();
+      return _fallback!.speak(
+        text: text,
+        bcp47: bcp47,
+        voiceUri: voiceUri,
+        uiRate: uiRate,
+        pitch: pitch,
+        volume: volume,
+      );
+    } catch (_) {
+      if (seq == _activeSeq && !completer.isCompleted) {
+        _completeActive(completed: true, errored: true, expectedSeq: seq);
+      }
+    }
+
+    final result = await completer.future;
+    timer.cancel();
+    return result;
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_fallback != null) {
+      await _fallback!.stop();
+      return;
+    }
+    final hadActive =
+        _activeCompleter != null && !_activeCompleter!.isCompleted;
+    _utteranceSeq++;
+    _completeActive(completed: false);
+    try {
+      await _channel.invokeMethod('stop');
+    } catch (_) {}
+    if (hadActive) {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    await stop();
+    await _fallback?.dispose();
+  }
 }
 
 class FlutterTtsEngine implements TipitakaTtsEngine {
@@ -212,7 +422,11 @@ class FlutterTtsEngine implements TipitakaTtsEngine {
       final desiredVoiceKey = chosen != null ? chosen.uri : 'lang::$bcp47';
       if (_appliedVoiceKey != desiredVoiceKey) {
         if (chosen != null) {
-          await _tts.setVoice({'name': chosen.rawName, 'locale': chosen.locale});
+          await _tts.setVoice({
+            'name': chosen.rawName,
+            'locale': chosen.locale,
+            if (chosen.identifier.isNotEmpty) 'identifier': chosen.identifier,
+          });
         } else {
           await _tts.setLanguage(bcp47);
         }

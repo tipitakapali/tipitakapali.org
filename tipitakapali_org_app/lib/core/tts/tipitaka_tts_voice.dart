@@ -1,5 +1,6 @@
 class TtsVoiceInfo {
   final String uri;
+  final String identifier;
   final String rawName;
   final String displayName;
   final String locale;
@@ -8,6 +9,7 @@ class TtsVoiceInfo {
 
   const TtsVoiceInfo({
     required this.uri,
+    this.identifier = '',
     required this.rawName,
     required this.displayName,
     required this.locale,
@@ -17,6 +19,7 @@ class TtsVoiceInfo {
 
   Map<String, dynamic> toBridgeMap() => {
         'voiceURI': uri,
+        'identifier': identifier,
         'name': displayName,
         'lang': locale,
         'localService': localService,
@@ -36,9 +39,34 @@ final RegExp _opaqueVoiceSuffixRe = RegExp(
   caseSensitive: false,
 );
 
-String formatVoiceDisplayName(String rawName, {required bool localService}) {
+String formatVoiceDisplayName(
+  String rawName, {
+  String identifier = '',
+  required bool localService,
+}) {
   final trimmed = rawName.trim();
   if (trimmed.isEmpty) return trimmed;
+
+  final lowerId = identifier.toLowerCase();
+  if (lowerId.contains('siri') || lowerId.contains('gryphon-neural')) {
+    var label = trimmed.toLowerCase().contains('siri')
+        ? trimmed
+        : 'Siri — $trimmed';
+    final siriNaturalMatch = RegExp(
+      r'\.siri\.natural\.([A-Za-z][A-Za-z0-9]+)$',
+      caseSensitive: false,
+    ).firstMatch(identifier);
+    if (siriNaturalMatch != null) {
+      final person = siriNaturalMatch.group(1)!;
+      if (!label.toLowerCase().contains(person.toLowerCase())) {
+        label = '$label ($person)';
+      }
+    } else if (lowerId.contains('_premium') &&
+        !label.toLowerCase().contains('premium')) {
+      label = '$label (Premium)';
+    }
+    return label;
+  }
 
   final isOpaque = _opaqueVoicePrefixRe.hasMatch(trimmed) ||
       _opaqueVoiceSuffixRe.hasMatch(trimmed);
@@ -63,6 +91,7 @@ List<TtsVoiceInfo> parseSystemVoices(List<dynamic> rawVoices) {
     if (entry is! Map) continue;
     final rawName = (entry['name'] ?? '').toString().trim();
     final locale = (entry['locale'] ?? '').toString().trim();
+    final identifier = (entry['identifier'] ?? '').toString().trim();
     if (rawName.isEmpty) continue;
 
     final features = (entry['features'] ?? '').toString().toLowerCase();
@@ -74,11 +103,17 @@ List<TtsVoiceInfo> parseSystemVoices(List<dynamic> rawVoices) {
         rawName.toLowerCase().endsWith('-network');
     final localService = !netReq;
     final quality = (entry['quality'] ?? '').toString().trim().toLowerCase();
+    final uri = identifier.isNotEmpty ? identifier : '$rawName::$locale';
 
     out.add(TtsVoiceInfo(
-      uri: '$rawName::$locale',
+      uri: uri,
+      identifier: identifier,
       rawName: rawName,
-      displayName: formatVoiceDisplayName(rawName, localService: localService),
+      displayName: formatVoiceDisplayName(
+        rawName,
+        identifier: identifier,
+        localService: localService,
+      ),
       locale: locale,
       quality: quality,
       localService: localService,
@@ -93,13 +128,16 @@ int scoreVoice(
   String? systemLocale,
 }) {
   var score = 0;
-  final id = '${v.uri} ${v.rawName} ${v.displayName}'.toLowerCase();
+  final id = '${v.identifier} ${v.uri} ${v.rawName} ${v.displayName}'.toLowerCase();
   final q = v.quality.toLowerCase();
 
+  if (id.contains('siri') || id.contains('gryphon-neural')) {
+    score += 4000;
+  }
   if (q.contains('premium') || q.contains('very_high') || id.contains('premium')) {
     score += 3000;
-  } else if (id.contains('siri') || id.contains('neural') || id.contains('natural')) {
-    score += 2000;
+  } else if (id.contains('neural') || id.contains('natural')) {
+    score += 1500;
   } else if (q.contains('enhanced') || q.contains('high') || id.contains('enhanced')) {
     score += 1000;
   }

@@ -103,5 +103,44 @@ void main() {
       final best = pickBestVoiceForLocale(voices, 'en-US');
       expect(best?.uri, 'en-us-x-iob-local::en-US');
     });
+
+    test('parses and ranks Apple Siri & gryphon-neural voices first', () {
+      final voices = parseSystemVoices([
+        {
+          'identifier': 'com.apple.voice.super-compact.en-US.Samantha',
+          'name': 'Samantha',
+          'locale': 'en-US',
+          'quality': 'default',
+        },
+        {
+          'identifier': 'com.apple.siri.natural.Aaron',
+          'name': 'Voice 1',
+          'locale': 'en-US',
+          'quality': 'premium',
+        },
+        {
+          'identifier': 'com.apple.voice.enhanced.vi-VN.Linh',
+          'name': 'Linh (Enhanced)',
+          'locale': 'vi-VN',
+          'quality': 'enhanced',
+        },
+        {
+          'identifier': 'com.apple.ttsbundle.gryphon-neural_vi-VN-B_vi-VN_premium',
+          'name': 'Voice 2',
+          'locale': 'vi-VN',
+          'quality': 'premium',
+        },
+      ]);
+
+      expect(voices[1].displayName, 'Siri — Voice 1 (Aaron)');
+      expect(voices[1].uri, 'com.apple.siri.natural.Aaron');
+      expect(voices[3].displayName, 'Siri — Voice 2 (Premium)');
+
+      final bestEn = pickBestVoiceForLocale(voices, 'en-US');
+      expect(bestEn?.identifier, 'com.apple.siri.natural.Aaron');
+
+      final bestVi = pickBestVoiceForLocale(voices, 'vi-VN');
+      expect(bestVi?.identifier, 'com.apple.ttsbundle.gryphon-neural_vi-VN-B_vi-VN_premium');
+    });
   });
 }
