@@ -197,6 +197,27 @@ export function getEnabledTtsLangIds(settings) {
   return ids;
 }
 
+export function orderTtsLangIds(selectedLangIds, enabledLangIds = []) {
+  const valid = [];
+  const seen = new Set();
+  for (const id of Array.isArray(selectedLangIds) ? selectedLangIds : []) {
+    if (id && TTS_LANG_ID_TO_CODE[id] && !seen.has(id)) {
+      seen.add(id);
+      valid.push(id);
+    }
+  }
+  if (!Array.isArray(enabledLangIds) || enabledLangIds.length === 0) {
+    return valid;
+  }
+  const selectedSet = new Set(valid);
+  const enabledSet = new Set(enabledLangIds);
+  const ordered = enabledLangIds.filter((id) => selectedSet.has(id));
+  for (const id of valid) {
+    if (!enabledSet.has(id)) ordered.push(id);
+  }
+  return ordered;
+}
+
 export function detectViewportStartTarget(selectedLangIds = null) {
   if (typeof document === 'undefined') return { para: null, pindex: null, line: null, chapterIdx: null };
   const container =
@@ -590,6 +611,7 @@ export function getTtsVoices() {
 // whisper/bubbles fallbacks are filtered out when alternatives exist.
 function scoreTtsVoice(v, bcp47, prefix) {
   let s = 0;
+  if (v.voiceURI === '__apple_system_siri__') s += 12;
   const id = `${v.voiceURI || ''} ${v.name || ''}`.toLowerCase();
   const isMale = /male/.test(id) && !/female/.test(id);
   if (id.includes('siri') || id.includes('gryphon-neural')) s += 8;
@@ -631,7 +653,7 @@ export function voicesForLang(voices, langId) {
   return voices
     .filter((v) => {
       const vl = (v.lang || '').toLowerCase();
-      return vl === bcp47 || (prefix && (vl === prefix || vl.startsWith(prefix + '-')));
+      return vl === 'auto' || vl === bcp47 || (prefix && (vl === prefix || vl.startsWith(prefix + '-')));
     })
     .slice()
     .sort((a, b) => scoreTtsVoice(b, bcp47, prefix) - scoreTtsVoice(a, bcp47, prefix));

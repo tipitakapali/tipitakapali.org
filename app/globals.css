@@ -1131,6 +1131,29 @@ body.hide-trans-borders .reader-trans-block {
   }
 }
 
+/* Word-by-word Read Aloud highlight (CSS Custom Highlight API + <mark> fallback) */
+::highlight(tts-word) {
+  background-color: rgba(217, 119, 6, 0.28);
+  text-decoration: underline;
+  text-decoration-color: rgba(217, 119, 6, 0.7);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+[data-theme="dark"] ::highlight(tts-word),
+[data-theme="dusk"] ::highlight(tts-word),
+[data-theme="oled"] ::highlight(tts-word) {
+  background-color: rgba(245, 158, 11, 0.34);
+  text-decoration-color: rgba(251, 191, 36, 0.8);
+}
+.tts-word-active {
+  background-color: rgba(217, 119, 6, 0.28);
+  border-radius: 3px;
+  text-decoration: underline;
+  text-decoration-color: rgba(217, 119, 6, 0.7);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
 /* Ani semantic legend chips under Dusk & OLED.
    NOTE: Tailwind `dark:` variants only fire on data-theme="dark", so without
    these overrides the light-mode chip colors render (too dark/blurry) on

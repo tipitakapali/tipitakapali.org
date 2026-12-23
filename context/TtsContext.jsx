@@ -10,6 +10,7 @@ import {
   isAndroidChrome,
   ensureTtsVoices,
   getEnabledTtsLangIds,
+  orderTtsLangIds,
   detectViewportStartTarget,
   buildTtsQueueFromDom,
   findNextTtsStepIndex,
@@ -21,6 +22,11 @@ import {
   TTS_LANG_ID_TO_BCP47,
   TTS_LANG_LABEL,
 } from '../services/tts';
+import {
+  findWordBounds,
+  highlightSpokenWord,
+  clearWordHighlight,
+} from '../services/ttsWordHighlight';
 
 const TtsContext = createContext(null);
 
@@ -79,11 +85,14 @@ export function TtsProvider({ children }) {
   const nativeBookCodeRef = useRef(null);
   const lastNativeSyncChapRef = useRef('');
   const highlightPollRef = useRef(null);
+  const activeBlockRef = useRef(null);
+  const activeSpokenTextRef = useRef('');
 
   activeTabRef.current = activeTab;
 
   const enabledLangIds = getEnabledTtsLangIds(settings);
   const enabledKey = enabledLangIds.slice().sort().join(',');
+  const enabledOrderKey = enabledLangIds.join(',');
 
   const syncState = useCallback((patch) => {
     Object.assign(stateRef.current, patch);
@@ -145,6 +154,9 @@ export function TtsProvider({ children }) {
   }, []);
 
   const clearHighlight = useCallback(() => {
+    activeBlockRef.current = null;
+    activeSpokenTextRef.current = '';
+    clearWordHighlight();
     if (typeof document === 'undefined') return;
     document.querySelectorAll('.tts-speaking').forEach((el) => el.classList.remove('tts-speaking'));
   }, []);
@@ -155,6 +167,8 @@ export function TtsProvider({ children }) {
       if (!item || typeof document === 'undefined') return false;
       const block = findTtsHighlightBlock(item, document);
       if (block) {
+        activeBlockRef.current = block;
+        activeSpokenTextRef.current = item.text || '';
         block.classList.add('tts-speaking');
         if (prefsRef.current.follow) {
           try {
@@ -243,6 +257,17 @@ export function TtsProvider({ children }) {
         const speakStartedAt = Date.now();
         utter.onstart = () => {
           didStart = true;
+        };
+        utter.onboundary = (e) => {
+          if (token !== tokenRef.current) return;
+          if (!stateRef.current.playing || stateRef.current.paused) return;
+          if (typeof e?.charIndex !== 'number') return;
+          const start = e.charIndex;
+          const end =
+            typeof e.charLength === 'number' && e.charLength > 0
+              ? start + e.charLength
+              : findWordBounds(item.text, start).end;
+          highlightSpokenWord(activeBlockRef.current, item.text, start, end);
         };
 
         const clearStuck = () => {
@@ -535,13 +560,13 @@ export function TtsProvider({ children }) {
   const startWithLangs = useCallback(
     (langIds) => {
       if (!isTtsSupported()) return;
-      const ids = (langIds || []).filter((id) => TTS_LANG_ID_TO_CODE[id]);
+      const ids = orderTtsLangIds(langIds, getEnabledTtsLangIds(settings));
       if (ids.length === 0) return;
       setShowLangPrompt(false);
       const target = detectViewportStartTarget(ids);
       beginQueue(ids, target);
     },
-    [beginQueue]
+    [beginQueue, settings]
   );
 
   const startReadAloud = useCallback(() => {
@@ -578,7 +603,7 @@ export function TtsProvider({ children }) {
       saved.length > 0 &&
       saved.every((id) => enabled.includes(id));
     if (valid) {
-      startWithLangs(saved);
+      startWithLangs(orderTtsLangIds(saved, enabled));
     } else {
       setShowLangPrompt(true);
       setShowPlayer(false);
@@ -717,6 +742,22 @@ export function TtsProvider({ children }) {
     };
 
     window.__tipitakaNativeTtsEvent = handleNativeEvent;
+    const handleNativeWord = (startOrEv, endArg) => {
+      if (!stateRef.current.playing || stateRef.current.paused) return;
+      if (typeof startOrEv === 'number' && typeof endArg === 'number') {
+        const block = activeBlockRef.current;
+        if (block) {
+          highlightSpokenWord(block, activeSpokenTextRef.current || '', startOrEv, endArg);
+        }
+        return;
+      }
+      if (!startOrEv || typeof startOrEv !== 'object') return;
+      const block = activeBlockRef.current || findTtsHighlightBlock(startOrEv, document);
+      if (block) {
+        highlightSpokenWord(block, startOrEv.text || activeSpokenTextRef.current || '', startOrEv.start, startOrEv.end);
+      }
+    };
+    window.__tipitakaNativeTtsWord = handleNativeWord;
     callNativeTts('ttsGetState')
       .then((st) => {
         if (st && st.active) handleNativeEvent(st);
@@ -731,6 +772,9 @@ export function TtsProvider({ children }) {
       if (window.__tipitakaNativeTtsEvent === handleNativeEvent) {
         delete window.__tipitakaNativeTtsEvent;
       }
+      if (window.__tipitakaNativeTtsWord === handleNativeWord) {
+        delete window.__tipitakaNativeTtsWord;
+      }
     };
   }, [clearHighlight, highlightItem, loadChapter, openBook, syncState]);
 
@@ -742,6 +786,32 @@ export function TtsProvider({ children }) {
       if (stateRef.current.active) stopInternal(false);
     }
   }, [enabledKey, stopInternal]);
+
+  // Reorder active/saved TTS languages when the user reorders enabled translations.
+  const prevEnabledOrderKeyRef = useRef(enabledOrderKey);
+  useEffect(() => {
+    if (prevEnabledOrderKeyRef.current === enabledOrderKey) return;
+    prevEnabledOrderKeyRef.current = enabledOrderKey;
+    const saved = prefsRef.current.langs || [];
+    if (saved.length === 0) return;
+    const reordered = orderTtsLangIds(saved, enabledLangIds);
+    if (reordered.join(',') === saved.join(',')) return;
+    prefsRef.current.langs = reordered;
+    setTtsLangs(reordered);
+    try {
+      localStorage.setItem(LS_KEYS.LANGS, JSON.stringify(reordered));
+    } catch {}
+    if (stateRef.current.active && hasNativeFlutterTts()) {
+      callNativeTts('ttsUpdateSettings', {
+        langIds: reordered,
+        voices: prefsRef.current.voices,
+        rate: prefsRef.current.rate,
+        pitch: prefsRef.current.pitch,
+        volume: prefsRef.current.volume,
+        follow: prefsRef.current.follow,
+      }).catch(() => {});
+    }
+  }, [enabledOrderKey, enabledLangIds]);
 
   // Chrome (desktop + Android) auto-pauses long speech chains and never
   // resumes on its own. Nudge it while we are actively playing in web mode.

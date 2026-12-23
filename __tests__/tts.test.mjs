@@ -9,6 +9,7 @@ import {
   findTtsHighlightBlock,
   hasNativeFlutterTts,
   isTtsSupported,
+  orderTtsLangIds,
 } from '../services/tts.js';
 
 function makeMockNode({ tag = 'div', attrs = {}, text = '', children = [] } = {}) {
@@ -241,4 +242,15 @@ test('findNextTtsStepIndex and findPrevTtsStepIndex step by sentence in Sentence
   assert.equal(findNextTtsStepIndex(items, 4), -1);
   assert.equal(findPrevTtsStepIndex(items, 4), 2);
   assert.equal(findPrevTtsStepIndex(items, 3), 0);
+});
+
+test('orderTtsLangIds projects stale saved order onto current display order', () => {
+  assert.deepEqual(
+    orderTtsLangIds(['english', 'german'], ['german', 'english']),
+    ['german', 'english']
+  );
+  assert.deepEqual(
+    orderTtsLangIds(['english', 'vietnamese'], ['german', 'english', 'vietnamese']),
+    ['english', 'vietnamese']
+  );
 });

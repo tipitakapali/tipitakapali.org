@@ -142,5 +142,65 @@ void main() {
       final bestVi = pickBestVoiceForLocale(voices, 'vi-VN');
       expect(bestVi?.identifier, 'com.apple.ttsbundle.gryphon-neural_vi-VN-B_vi-VN_premium');
     });
+
+    test('handles very high quality, super-compact > compact, and Android isDefault bonus', () {
+      final voices = parseSystemVoices([
+        {
+          'name': 'com.apple.ttsbundle.Samantha-compact',
+          'locale': 'en-US',
+          'quality': 'compact',
+        },
+        {
+          'name': 'com.apple.voice.super-compact.en-US.Samantha',
+          'locale': 'en-US',
+          'quality': 'default',
+        },
+      ]);
+      expect(pickBestVoiceForLocale(voices, 'en-US')?.rawName,
+          'com.apple.voice.super-compact.en-US.Samantha');
+
+      final androidVoices = parseSystemVoices([
+        {
+          'name': 'en-us-x-sfg-local',
+          'locale': 'en-US',
+          'quality': 'normal',
+          'network_required': '0',
+          'isDefault': '0',
+        },
+        {
+          'name': 'en-us-x-tpf-local',
+          'locale': 'en-US',
+          'quality': 'normal',
+          'network_required': '0',
+          'isDefault': '1',
+        },
+      ]);
+      expect(pickBestVoiceForLocale(androidVoices, 'en-US')?.rawName, 'en-us-x-tpf-local');
+    });
+
+    test('appleSystemSiriVoiceId ranks first and is excluded when excludeSystemSiri is true', () {
+      final voices = parseSystemVoices([
+        {
+          'identifier': appleSystemSiriVoiceId,
+          'name': 'Siri — Voice 2 (System)',
+          'locale': 'en-US',
+          'quality': 'premium',
+          'isDefault': '1',
+        },
+        {
+          'identifier': 'com.apple.voice.enhanced.en-US.Samantha',
+          'name': 'Samantha (Enhanced)',
+          'locale': 'en-US',
+          'quality': 'enhanced',
+        },
+      ]);
+
+      expect(voices.first.displayName, 'Siri — Voice 2 (System)');
+      expect(pickBestVoiceForLocale(voices, 'en-US')?.identifier, appleSystemSiriVoiceId);
+      expect(
+        pickBestVoiceForLocale(voices, 'en-US', excludeSystemSiri: true)?.identifier,
+        'com.apple.voice.enhanced.en-US.Samantha',
+      );
+    });
   });
 }

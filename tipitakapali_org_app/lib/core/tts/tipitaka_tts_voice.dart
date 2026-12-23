@@ -1,3 +1,5 @@
+const String appleSystemSiriVoiceId = '__apple_system_siri__';
+
 class TtsVoiceInfo {
   final String uri;
   final String identifier;
@@ -6,6 +8,7 @@ class TtsVoiceInfo {
   final String locale;
   final String quality;
   final bool localService;
+  final bool isDefault;
 
   const TtsVoiceInfo({
     required this.uri,
@@ -15,6 +18,7 @@ class TtsVoiceInfo {
     required this.locale,
     required this.quality,
     required this.localService,
+    this.isDefault = false,
   });
 
   Map<String, dynamic> toBridgeMap() => {
@@ -46,6 +50,7 @@ String formatVoiceDisplayName(
 }) {
   final trimmed = rawName.trim();
   if (trimmed.isEmpty) return trimmed;
+  if (identifier == appleSystemSiriVoiceId) return trimmed;
 
   final lowerId = identifier.toLowerCase();
   if (lowerId.contains('siri') || lowerId.contains('gryphon-neural')) {
@@ -103,6 +108,8 @@ List<TtsVoiceInfo> parseSystemVoices(List<dynamic> rawVoices) {
         rawName.toLowerCase().endsWith('-network');
     final localService = !netReq;
     final quality = (entry['quality'] ?? '').toString().trim().toLowerCase();
+    final isDefault = entry['isDefault'] == true ||
+        entry['isDefault']?.toString() == '1';
     final uri = identifier.isNotEmpty ? identifier : '$rawName::$locale';
 
     out.add(TtsVoiceInfo(
@@ -117,6 +124,7 @@ List<TtsVoiceInfo> parseSystemVoices(List<dynamic> rawVoices) {
       locale: locale,
       quality: quality,
       localService: localService,
+      isDefault: isDefault,
     ));
   }
   return out;
@@ -128,13 +136,19 @@ int scoreVoice(
   String? systemLocale,
 }) {
   var score = 0;
+  if (v.identifier == appleSystemSiriVoiceId || v.uri == appleSystemSiriVoiceId) {
+    score += 2000;
+  }
   final id = '${v.identifier} ${v.uri} ${v.rawName} ${v.displayName}'.toLowerCase();
   final q = v.quality.toLowerCase();
 
   if (id.contains('siri') || id.contains('gryphon-neural')) {
     score += 4000;
   }
-  if (q.contains('premium') || q.contains('very_high') || id.contains('premium')) {
+  if (q.contains('premium') ||
+      q.contains('very_high') ||
+      q.contains('very high') ||
+      id.contains('premium')) {
     score += 3000;
   } else if (id.contains('neural') || id.contains('natural')) {
     score += 1500;
@@ -142,6 +156,7 @@ int scoreVoice(
     score += 1000;
   }
 
+  if (v.isDefault) score += 500;
   if (v.localService) score += 250;
 
   final vLoc = normalizeLocaleTag(v.locale);
@@ -157,7 +172,7 @@ int scoreVoice(
       id.contains('synthesis.voice')) {
     score -= 1500;
   } else if (id.contains('super-compact')) {
-    score -= 800;
+    score += 100;
   } else if (id.contains('compact') || q == 'low' || q == 'default') {
     score -= 300;
   }
@@ -169,12 +184,18 @@ TtsVoiceInfo? pickBestVoiceForLocale(
   List<TtsVoiceInfo> voices,
   String targetBcp47, {
   String? systemLocale,
+  bool excludeSystemSiri = false,
 }) {
   if (voices.isEmpty) return null;
   final target = normalizeLocaleTag(targetBcp47);
   final prefix = target.split('-').first;
 
   final matching = voices.where((v) {
+    if (excludeSystemSiri &&
+        (v.identifier == appleSystemSiriVoiceId ||
+            v.uri == appleSystemSiriVoiceId)) {
+      return false;
+    }
     final loc = normalizeLocaleTag(v.locale);
     return loc == target || (prefix.isNotEmpty && (loc == prefix || loc.startsWith('$prefix-')));
   }).toList();

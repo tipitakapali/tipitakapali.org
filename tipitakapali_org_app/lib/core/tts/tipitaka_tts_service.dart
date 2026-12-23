@@ -79,6 +79,12 @@ class TipitakaTtsService {
     return const Stream.empty();
   }
 
+  Stream<Map<String, dynamic>> get wordProgressStream {
+    final h = _handler;
+    if (h != null) return h.wordProgressStream;
+    return const Stream.empty();
+  }
+
   Map<String, dynamic> get currentStatePayload =>
       _handler?.currentStatePayload ?? const {'active': false};
 
@@ -141,6 +147,8 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
   final TipitakaTtsEngine _engine;
   final StreamController<Map<String, dynamic>> _stateController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _wordProgressController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   AudioSession? _audioSession;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
@@ -174,6 +182,8 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
   int _speakEpoch = 0;
 
   Stream<Map<String, dynamic>> get stateStream => _stateController.stream;
+  Stream<Map<String, dynamic>> get wordProgressStream =>
+      _wordProgressController.stream;
 
   void setDbDir(String dbDir) {
     _dbDir = dbDir;
@@ -533,6 +543,16 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
       _emitState();
       final bcp47 = ttsLangIdToBcp47[item.langId] ?? 'en-US';
       final pinnedVoice = _voices[item.langId];
+      void emitWord(int start, int end) {
+        if (epoch != _speakEpoch || !_active || !_playing || _paused) return;
+        if (!_wordProgressController.isClosed) {
+          _wordProgressController.add({
+            'start': start,
+            'end': end,
+          });
+        }
+      }
+
       var result = await _engine.speak(
         text: item.text,
         bcp47: bcp47,
@@ -540,12 +560,13 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
         uiRate: _rate,
         pitch: _pitch,
         volume: _volume,
+        onProgress: emitWord,
       );
       if (!result.completed || !_active || !_playing || _paused || epoch != _speakEpoch) {
         return;
       }
 
-      final fastFail = !result.timedOut && item.text.length > 20 && result.elapsedMs < 350;
+      final fastFail = !result.timedOut && item.text.length > 35 && result.elapsedMs < 200;
       if ((result.errored || fastFail) && pinnedVoice != null && pinnedVoice.isNotEmpty) {
         result = await _engine.speak(
           text: item.text,
@@ -554,6 +575,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
           uiRate: _rate,
           pitch: _pitch,
           volume: _volume,
+          onProgress: emitWord,
         );
         if (!result.completed || !_active || !_playing || _paused || epoch != _speakEpoch) {
           return;
@@ -561,7 +583,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
       }
 
       final stillBad =
-          result.errored || (!result.timedOut && item.text.length > 20 && result.elapsedMs < 350);
+          result.errored || (!result.timedOut && item.text.length > 35 && result.elapsedMs < 200);
       if (stillBad) {
         _consecutiveFailures++;
         if (_consecutiveFailures >= 3) {
@@ -723,6 +745,7 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
     await _interruptionSub?.cancel();
     await _noisySub?.cancel();
     await _stateController.close();
+    await _wordProgressController.close();
     await _engine.dispose();
   }
 }

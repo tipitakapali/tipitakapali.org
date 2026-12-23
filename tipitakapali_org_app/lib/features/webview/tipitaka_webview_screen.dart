@@ -87,6 +87,7 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
   bool _recoveryForced = false;
   DateTime? _lastMainFrameErrorRecoveryAt;
   StreamSubscription<Map<String, dynamic>>? _ttsStateSub;
+  StreamSubscription<Map<String, dynamic>>? _ttsWordSub;
 
   @override
   void initState() {
@@ -110,7 +111,25 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
       _ttsStateSub = tts.stateStream.listen((event) {
         _pushNativeTtsEvent(event);
       });
+      _ttsWordSub = tts.wordProgressStream.listen((event) {
+        _pushNativeTtsWord(event);
+      });
     } catch (_) {}
+  }
+
+  void _pushNativeTtsWord(Map<String, dynamic> event) {
+    final controller = _webViewController;
+    if (controller == null || !mounted || _wasPaused) return;
+    final start = (event['start'] as num?)?.toInt();
+    final end = (event['end'] as num?)?.toInt();
+    if (start == null || end == null) return;
+    unawaited(
+      controller
+          .evaluateJavascript(
+            source: 'window.__tipitakaNativeTtsWord?.($start,$end);',
+          )
+          .catchError((_) => null),
+    );
   }
 
   void _pushNativeTtsEvent(Map<String, dynamic> event) {
@@ -179,6 +198,7 @@ class _TipitakaWebViewScreenState extends ConsumerState<TipitakaWebViewScreen>
   @override
   void dispose() {
     _ttsStateSub?.cancel();
+    _ttsWordSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

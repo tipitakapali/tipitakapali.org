@@ -70,7 +70,7 @@ function LangPrompt() {
             </label>
           ))}
           <button
-            onClick={() => startWithLangs(checked)}
+            onClick={() => startWithLangs(enabledLangIds.filter((id) => checked.includes(id)))}
             disabled={checked.length === 0}
             className="mt-2 w-full py-2 rounded-lg bg-[var(--accent)] text-white text-sm font-bold hover:bg-[var(--accent-hover)] transition cursor-pointer disabled:opacity-40"
           >
@@ -177,6 +177,17 @@ function SettingsPanel() {
                 Google TTS voices.
               </span>
             )}
+            {checked &&
+              options.length > 0 &&
+              typeof navigator !== 'undefined' &&
+              /iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent || '') &&
+              !options.some((v) => /premium|enhanced|siri/i.test(`${v.quality || ''} ${v.name || ''} ${v.voiceURI || ''}`)) && (
+                <span className="text-[10px] leading-snug text-[var(--text-muted)]">
+                  Tip (Apple): Auto uses your device&apos;s Siri / System Voice. You can also download
+                  Enhanced/Premium voices in Settings → Accessibility → Spoken Content → Voices for
+                  word-by-word highlighting &amp; custom speed.
+                </span>
+              )}
           </div>
         );
       })}

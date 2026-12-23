@@ -133,6 +133,7 @@ class TtsQueueItem {
       'langId': langId,
       'langCode': langCode,
       'langLabel': ttsLangIdToLabel[langId] ?? langId,
+      'text': text,
       'index': index,
       'total': total,
     };
