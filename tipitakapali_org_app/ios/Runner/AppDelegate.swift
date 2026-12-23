@@ -36,18 +36,72 @@ private final class AppleTtsHandler: NSObject, AVSpeechSynthesizerDelegate {
   private var spokenCompletionTimer: Timer?
   private var spokenWordTimer: Timer?
 
+  private struct ActiveSpokenContext {
+    let seq: Int
+    let text: String
+    let bcp47: String
+    let fallbackIdentifier: String?
+    let uiRate: Float
+    let pitch: Float
+    let volume: Float
+  }
+
   private var lastUtteranceUsedSpokenContent = false
   private var spokenEndedAt: Date?
   private var pendingAvSeq: Int?
   private var pendingAvSpeakWorkItem: DispatchWorkItem?
+  private var activeSpokenContext: ActiveSpokenContext?
+  private var backgroundObserver: NSObjectProtocol?
 
   init(channel: FlutterMethodChannel) {
     self.channel = channel
     super.init()
     self.synthesizer.delegate = self
+    self.backgroundObserver = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.handoffSpokenContentToBackgroundAv()
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
     }
+  }
+
+  deinit {
+    if let observer = backgroundObserver {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
+  private func handoffSpokenContentToBackgroundAv() {
+    guard let seq = activeSpokenSeq, let ctx = activeSpokenContext, ctx.seq == seq else {
+      return
+    }
+    stopSystemSpokenContent(emitCancel: false)
+    lastUtteranceUsedSpokenContent = false
+    ensureAudioSession(forceReactivate: true)
+
+    let utterance = AVSpeechUtterance(string: ctx.text)
+    if let fbId = ctx.fallbackIdentifier, !fbId.isEmpty,
+       let fbVoice = AVSpeechSynthesisVoice(identifier: fbId)
+         ?? AVSpeechSynthesisVoice.speechVoices().first(where: { $0.identifier == fbId }) {
+      utterance.voice = fbVoice
+    } else {
+      utterance.voice = AVSpeechSynthesisVoice(language: ctx.bcp47)
+    }
+
+    let scaledRate = ctx.uiRate * AVSpeechUtteranceDefaultSpeechRate
+    utterance.rate = min(
+      AVSpeechUtteranceMaximumSpeechRate,
+      max(AVSpeechUtteranceMinimumSpeechRate, scaledRate)
+    )
+    utterance.pitchMultiplier = min(2.0, max(0.5, ctx.pitch))
+    utterance.volume = min(1.0, max(0.0, ctx.volume))
+
+    utteranceSeqMap[ObjectIdentifier(utterance)] = seq
+    synthesizer.speak(utterance)
   }
 
   private func ensureAudioSession(forceReactivate: Bool = false) {
@@ -142,6 +196,7 @@ private final class AppleTtsHandler: NSObject, AVSpeechSynthesizerDelegate {
     spokenWordTimer = nil
     let prevSeq = activeSpokenSeq
     activeSpokenSeq = nil
+    activeSpokenContext = nil
 
     if let seq = prevSeq {
       spokenEndedAt = Date()
@@ -313,7 +368,7 @@ private final class AppleTtsHandler: NSObject, AVSpeechSynthesizerDelegate {
     case "listVoices":
       var voices: [[String: String]] = [[
         "identifier": Self.systemSiriId,
-        "name": "Siri — System Spoken Content",
+        "name": "Siri — System Voice (Foreground only)",
         "locale": "auto",
         "quality": "premium",
         "gender": "unspecified",
@@ -387,6 +442,15 @@ private final class AppleTtsHandler: NSObject, AVSpeechSynthesizerDelegate {
         if shouldTrySpokenContent && self.startSystemSpokenContent(text) {
           self.lastUtteranceUsedSpokenContent = true
           self.activeSpokenSeq = seq
+          self.activeSpokenContext = ActiveSpokenContext(
+            seq: seq,
+            text: text,
+            bcp47: bcp47,
+            fallbackIdentifier: fallbackIdentifier,
+            uiRate: uiRate,
+            pitch: pitch,
+            volume: volume
+          )
           let speechDuration = self.estimateSpokenSpeechDuration(text: text, bcp47: bcp47)
           let completionDuration = min(120.0, max(0.9, speechDuration + 0.55))
           self.spokenCompletionTimer = Timer.scheduledTimer(withTimeInterval: completionDuration, repeats: false) { [weak self] _ in
@@ -395,6 +459,7 @@ private final class AppleTtsHandler: NSObject, AVSpeechSynthesizerDelegate {
             self.spokenWordTimer?.invalidate()
             self.spokenWordTimer = nil
             self.activeSpokenSeq = nil
+            self.activeSpokenContext = nil
             self.spokenCompletionTimer = nil
             self.channel.invokeMethod("onFinished", arguments: ["seq": seq, "cancelled": false])
           }

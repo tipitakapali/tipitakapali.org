@@ -321,8 +321,9 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
 
     final meta = await loadBookTtsMetaFromDb(_dbDir, bookCode);
     _bookCode = bookCode;
-    _bookTitle = (args['bookTitle'] ?? '').toString().trim().isNotEmpty
-        ? args['bookTitle'].toString().trim()
+    final argTitle = (args['bookTitle'] ?? '').toString().trim();
+    _bookTitle = (argTitle.isNotEmpty && argTitle != bookCode)
+        ? argTitle
         : meta.title;
     _chapterIdx = chapterIdx;
     _chapterCount = meta.chapterCount;
@@ -692,16 +693,18 @@ class TipitakaTtsAudioHandler extends BaseAudioHandler with QueueHandler {
       final sentPart = item.line != null ? ' · S${item.line}' : '';
       final mediaId =
           '${_bookCode}_ch${_chapterIdx}_p${item.pindex}_l${item.line ?? 0}';
+      final bookDisplay = _bookTitle.isNotEmpty ? _bookTitle : _bookCode;
+      final chapterPart = _chapterCount > 0
+          ? 'Ch ${_chapterIdx + 1}/$_chapterCount'
+          : 'Ch ${_chapterIdx + 1}';
       final title = 'Para ${item.para}$sentPart · $label';
-      final artist = _chapterCount > 0
-          ? 'Chapter ${_chapterIdx + 1} / $_chapterCount'
-          : 'Chapter ${_chapterIdx + 1}';
+      final artist = '$bookDisplay — $chapterPart';
       final mediaSig = '$mediaId|$title|$artist|${_artworkUri ?? ''}';
       if (mediaSig != _lastMediaSig) {
         _lastMediaSig = mediaSig;
         final mi = MediaItem(
           id: mediaId,
-          album: _bookTitle.isNotEmpty ? _bookTitle : _bookCode,
+          album: bookDisplay,
           title: title,
           artist: artist,
           artUri: _artworkUri,
