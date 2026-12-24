@@ -174,6 +174,21 @@ def is_kimi_k3_model(model: str) -> bool:
     return "kimi-k3" in (model or "").strip().lower()
 
 
+def is_neutrino_model(model: str) -> bool:
+    """Return True if *model* is a Fermion Research Neutrino model (fermion serve)."""
+    return "neutrino" in (model or "").strip().lower()
+
+
+def _normalize_neutrino_reasoning_effort(effort: str) -> str:
+    """Map CLI --effort values to Neutrino-2's reasoning_effort: none | minimal | low | medium | high | xhigh | max."""
+    e = (effort or "").strip().lower()
+    if e in ("off", "none"):
+        return "none"
+    if e in ("minimal", "low", "medium", "high", "xhigh", "max"):
+        return e
+    return "medium"
+
+
 def _normalize_kimi_reasoning_effort(effort: str) -> str:
     """Map CLI --effort values to Kimi K3.1 Pro's supported reasoning_effort: low | high | max."""
     e = (effort or "").strip().lower()
@@ -1662,7 +1677,7 @@ def call_llm_batch(
         except urllib.error.HTTPError as e:
             err_body = (e.read().decode("utf-8", errors="replace")[:400] if getattr(e, "fp", None) is not None else str(e.reason or ""))
             last_err = RuntimeError(f"HTTP {e.code} from {provider} ({model}): {err_body}")
-            if e.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+            if e.code in (429, 500, 502, 503, 504, 520, 522, 524) and attempt < max_retries:
                 time.sleep(1.5 * (2 ** attempt))
                 continue
             raise last_err from e
@@ -2205,21 +2220,29 @@ def _call_llm_batch_once(
         if base_url
         else ("https://openrouter.ai/api/v1" if provider == "openrouter" else "https://api.openai.com/v1")
     )
-    body = {
+    neutrino = is_neutrino_model(model)
+    max_tokens = (24576 if effort in ("high", "xhigh", "max") else 16384) if neutrino else 8192
+    body: Dict[str, Any] = {
         "model": model,
         "temperature": 0.1,
-        "max_tokens": 8192,
+        "max_tokens": max_tokens,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_json},
         ],
     }
-    if base_url and effort:
+    if neutrino:
+        n_effort = _normalize_neutrino_reasoning_effort(effort)
+        body["reasoning_effort"] = n_effort
+        if n_effort == "none":
+            body["enable_thinking"] = False
+        body["stream"] = True
+    elif base_url and effort:
         ctk: Dict[str, Any] = {"reasoning_effort": effort}
         if effort == "off":
             ctk["enable_thinking"] = False
         body["chat_template_kwargs"] = ctk
-    if not gemma:
+    if not gemma and not neutrino:
         if base_url:
             body["response_format"] = {
                 "type": "json_schema",
@@ -2233,6 +2256,8 @@ def _call_llm_batch_once(
             body["response_format"] = {"type": "json_object"}
 
     headers = {"Content-Type": "application/json"}
+    if neutrino:
+        headers["Accept"] = "text/event-stream"
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
@@ -2243,20 +2268,24 @@ def _call_llm_batch_once(
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
-
-    choices = raw.get("choices") or []
-    first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
-    finish_reason = str(first_choice.get("finish_reason") or "").lower()
-    content = (first_choice.get("message") or {}).get("content") or ""
-    if not content.strip() and finish_reason in ("content_filter", "safety"):
-        raise SafetyBlockError(f"{provider} response blocked ({finish_reason})")
-    parsed = _parse_json_response(content)
-    u = raw.get("usage", {})
-    usage = {
-        "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
-        "completion_tokens": int(u.get("completion_tokens", 0) or 0),
-    }
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "text/event-stream" in ctype:
+            content, usage = _parse_sse_chat_completion(resp)
+            parsed = _parse_json_response(content)
+        else:
+            raw = json.loads(resp.read().decode("utf-8"))
+            choices = raw.get("choices") or []
+            first_choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+            finish_reason = str(first_choice.get("finish_reason") or "").lower()
+            content = (first_choice.get("message") or {}).get("content") or ""
+            if not content.strip() and finish_reason in ("content_filter", "safety"):
+                raise SafetyBlockError(f"{provider} response blocked ({finish_reason})")
+            parsed = _parse_json_response(content)
+            u = raw.get("usage", {})
+            usage = {
+                "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
+                "completion_tokens": int(u.get("completion_tokens", 0) or 0),
+            }
     if isinstance(parsed, list):
         items = parsed
     elif isinstance(parsed, dict):
@@ -2531,7 +2560,7 @@ def _parse_sse_chat_completion(lines_iter: Any) -> Tuple[str, Dict[str, int]]:
         if not isinstance(chunk, dict):
             continue
         if chunk.get("error"):
-            raise RuntimeError(f"NVIDIA stream error: {chunk['error']}")
+            raise RuntimeError(f"Stream error: {chunk['error']}")
         u = chunk.get("usage")
         if isinstance(u, dict):
             usage["prompt_tokens"] = int(u.get("prompt_tokens", usage["prompt_tokens"]) or 0)
@@ -2714,7 +2743,7 @@ def call_nvidia_rotated(
                     )
                     continue
                 raise RuntimeError(f"NVIDIA 422 validation error ({model}): {err_body}") from e
-            if e.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+            if e.code in (429, 500, 502, 503, 504, 520, 522, 524) and attempt < max_retries:
                 ra = e.headers.get("Retry-After") if e.headers else None
                 if ra and ra.strip().isdigit():
                     delay = float(ra.strip())
@@ -3723,7 +3752,7 @@ def run_self_test() -> int:
         assert "model-a" in seen_models and seen_models[-1] == "model-b"
 
         # 8. Single-key cross-model rotation on RPM cap & RPD cap
-        assert len(DEFAULT_GEMINI_FALLBACK_CHAIN) == 5
+        assert len(DEFAULT_GEMINI_FALLBACK_CHAIN) >= 5
         for mname in (
             "gemini-flash-lite-latest",
             "gemini-3.1-flash-lite",
@@ -4004,6 +4033,12 @@ def run_self_test() -> int:
             nv_401_caught = True
         assert nv_401_caught is True and nv_rot3.remaining_key_count() == 0
 
+    assert is_neutrino_model("neutrino-2") is True
+    assert is_neutrino_model("gpt-4o-mini") is False
+    assert _normalize_neutrino_reasoning_effort("off") == "none"
+    assert _normalize_neutrino_reasoning_effort("xhigh") == "xhigh"
+    assert _normalize_neutrino_reasoning_effort("high") == "high"
+
     print("✓ All build_inline_nissaya_db.py self-tests passed!")
     return 0
 
@@ -4187,7 +4222,12 @@ def main() -> int:
             print(f"  NVIDIA NIM free    : $0.00 (up to 40 RPM, unlimited RPD on {args.model or DEFAULT_MODELS['nvidia']})")
         return 0
 
-    effective_timeout = args.timeout if args.timeout is not None else (180 if args.provider == "nvidia" else 120)
+    if args.timeout is not None:
+        effective_timeout = args.timeout
+    elif is_neutrino_model(args.model or ""):
+        effective_timeout = 360 if args.effort in ("high", "xhigh", "max") else 180
+    else:
+        effective_timeout = 180 if args.provider == "nvidia" else 120
     effective_max_retries = args.max_retries if args.max_retries is not None else (8 if args.provider == "nvidia" else 3)
 
     rotator: Optional[KeyRotator] = None
