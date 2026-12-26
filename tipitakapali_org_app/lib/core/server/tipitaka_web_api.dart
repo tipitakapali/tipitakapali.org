@@ -1920,7 +1920,7 @@ class TipitakaWebApi {
     final bookFilter = query['book'];
     final matFilter = query['mat'] ?? 'all';
     final pitakaFilter = query['pitaka'] ?? query['nikaya'] ?? 'all';
-    final distanceVal = query['distance'] ?? query['dist'] ?? 'any';
+    final distanceVal = query['distance'] ?? query['dist'] ?? (target.key == 'vi' ? '1' : 'any');
     final sortVal = query['sort'] ?? 'pitaka';
     final limit = (int.tryParse(query['limit'] ?? '50') ?? 50).clamp(1, 200);
     final offset = math.max(0, int.tryParse(query['offset'] ?? '0') ?? 0);

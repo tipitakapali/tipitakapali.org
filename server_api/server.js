@@ -1724,7 +1724,7 @@ function buildSearchSql({ ftsQuery, isContains = false, containsTerms = [], mat,
     const bookFilter = req.query.book || null;
     const matFilter = req.query.mat || 'all';
     const pitakaFilter = req.query.pitaka || req.query.nikaya || 'all';
-    const distanceVal = req.query.distance || req.query.dist || 'any';
+    const distanceVal = req.query.distance || req.query.dist || (targetKey === 'vi' ? '1' : 'any');
     const sortVal = req.query.sort || 'pitaka';
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit || '50', 10)));
     const offset = Math.max(0, parseInt(req.query.offset || '0', 10));

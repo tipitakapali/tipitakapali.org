@@ -560,7 +560,7 @@ export async function searchTipitaka(query, options = {}) {
   if (options.book && options.book !== 'all') params.set('book', options.book);
   if (options.mat && options.mat !== 'all') params.set('mat', options.mat);
   if (options.pitaka && options.pitaka !== 'all') params.set('pitaka', options.pitaka);
-  if (options.distance && options.distance !== 'any') params.set('distance', options.distance);
+  if (options.distance) params.set('distance', options.distance);
   if (options.sort && options.sort !== 'pitaka') params.set('sort', options.sort);
   if (options.limit) params.set('limit', options.limit);
   if (options.offset) params.set('offset', options.offset);

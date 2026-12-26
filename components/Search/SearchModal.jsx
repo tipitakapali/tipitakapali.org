@@ -179,6 +179,10 @@ const DEFAULT_FTS_DATABASES = [
   { id: 'fts_translation_te.db', key: 'te', label: 'తెలుగు', flag: '🇮🇳' },
 ];
 
+export function getDefaultDistanceForDb(dbId) {
+  return normalizeLangCode(dbId) === 'vi' ? '1' : 'any';
+}
+
 export function resolveDbFromLangParam(param, databases = DEFAULT_FTS_DATABASES) {
   if (!param) return null;
   const normCode = normalizeLangCode(param);
@@ -397,6 +401,7 @@ export default function SearchModal() {
   const [pitakaFilter, setPitakaFilter] = useState('all');
   const [distanceFilter, setDistanceFilter] = useState('any');
   const [sortOption, setSortOption] = useState('pitaka');
+  const distanceByDbRef = useRef({});
 
   const inputRef = useRef(null);
   const debounceTimerRef = useRef(null);
@@ -460,6 +465,7 @@ export default function SearchModal() {
           const resolved = resolveDbFromLangParam(urlDb, DEFAULT_FTS_DATABASES);
           if (resolved) {
             setSelectedDb(resolved);
+            setDistanceFilter(getDefaultDistanceForDb(resolved));
             return;
           }
         }
@@ -469,9 +475,16 @@ export default function SearchModal() {
         const parsed = JSON.parse(saved);
         if (parsed.mat) setMatFilter(parsed.mat);
         if (parsed.pitaka) setPitakaFilter(parsed.pitaka);
-        if (parsed.distance) setDistanceFilter(parsed.distance);
+        if (parsed.distanceByDb && typeof parsed.distanceByDb === 'object') {
+          distanceByDbRef.current = parsed.distanceByDb;
+        }
         if (parsed.sort) setSortOption(parsed.sort);
+        const db = parsed.db || 'fts_tipitaka.db';
         if (parsed.db) setSelectedDb(parsed.db);
+        const nextDist =
+          distanceByDbRef.current[db] ||
+          (normalizeLangCode(db) === 'vi' ? '1' : (parsed.distance || 'any'));
+        setDistanceFilter(nextDist);
       }
     } catch {
       // Ignore parse errors
@@ -479,11 +492,11 @@ export default function SearchModal() {
   }, []);
 
   // Save preferences whenever they change
-  const savePrefs = (mat, pitaka, distance, sort, db = selectedDb) => {
+  const savePrefs = (mat, pitaka, distance, sort, db = selectedDb, distanceByDb = distanceByDbRef.current) => {
     try {
       localStorage.setItem(
         SEARCH_PREFS_KEY,
-        JSON.stringify({ mat, pitaka, distance, sort, db })
+        JSON.stringify({ mat, pitaka, distance, distanceByDb, sort, db })
       );
     } catch {
       // Ignore quota errors
@@ -588,11 +601,14 @@ export default function SearchModal() {
       const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const urlDb = urlParams?.get('l') || urlParams?.get('lang') || urlParams?.get('db');
       let effectiveDb = selectedDb;
+      let effectiveDist = distanceFilter;
       if (urlDb) {
         const resolved = resolveDbFromLangParam(urlDb, displayedDatabases);
         if (resolved) {
           effectiveDb = resolved;
           setSelectedDb(resolved);
+          effectiveDist = distanceByDbRef.current[resolved] || getDefaultDistanceForDb(resolved);
+          setDistanceFilter(effectiveDist);
         }
       }
       const isPali = effectiveDb === 'fts_tipitaka.db' || effectiveDb === 'pali';
@@ -606,7 +622,7 @@ export default function SearchModal() {
       const searchQuery = isPali ? convertAnyToRoman(displayedVal).trim() : displayedVal.trim();
       const minLen = getMinSearchLength(searchQuery);
       if (searchQuery.length >= minLen) {
-        performSearchRef.current?.(searchQuery, 0, effectiveDb);
+        performSearchRef.current?.(searchQuery, 0, effectiveDb, matFilter, pitakaFilter, effectiveDist, sortOption);
       }
     }
 
@@ -742,10 +758,12 @@ export default function SearchModal() {
 
   const handleDbChange = (e) => {
     const newDb = e.target.value;
+    const nextDist = distanceByDbRef.current[newDb] || getDefaultDistanceForDb(newDb);
     setSelectedDb(newDb);
+    setDistanceFilter(nextDist);
     setResults([]);
     setTotal(0);
-    savePrefs(matFilter, pitakaFilter, distanceFilter, sortOption, newDb);
+    savePrefs(matFilter, pitakaFilter, nextDist, sortOption, newDb);
 
     const isNewPali = newDb === 'fts_tipitaka.db' || newDb === 'pali';
     const langCode = !isNewPali ? normalizeLangCode(newDb) : null;
@@ -754,7 +772,7 @@ export default function SearchModal() {
     const searchQuery = isNewPali ? convertAnyToRoman(query).trim() : query.trim();
     const minLen = getMinSearchLength(searchQuery);
     if (searchQuery.length >= minLen) {
-      performSearch(searchQuery, 0, newDb);
+      performSearch(searchQuery, 0, newDb, matFilter, pitakaFilter, nextDist, sortOption);
     }
   };
 
@@ -772,6 +790,7 @@ export default function SearchModal() {
       setPitakaFilter(value);
     } else if (type === 'distance') {
       newDist = value;
+      distanceByDbRef.current = { ...distanceByDbRef.current, [selectedDb]: value };
       setDistanceFilter(value);
     } else if (type === 'sort') {
       newSort = value;
